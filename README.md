@@ -1,0 +1,48 @@
+# Assessor
+
+Aplicação local para consolidar posições de investimentos.
+
+## Execução local
+
+Instale Docker e Docker Compose e execute `docker compose up --build`. Acesse <http://127.0.0.1:8080>. O serviço MCP estará disponível em `/mcp`. O banco não publica porta no host; a aplicação é publicada apenas em loopback.
+
+Se a porta 8080 estiver ocupada, use `APP_PORT=18080 docker compose up --build` e acesse <http://127.0.0.1:18080>.
+
+Os dados ficam no volume Docker `postgres_data`. Para parar, execute `docker compose down`; não inclua `-v` se quiser preservar os dados. Os scripts em `migrations/` são executados automaticamente apenas na criação inicial do volume PostgreSQL; alterações posteriores exigem migração aplicada ao banco existente.
+
+## Importação da carteira
+
+Baixe o modelo em <http://127.0.0.1:8080/carteira.csv> ou pelo link da interface. Preencha uma linha por posição, em CSV UTF-8, separado por ponto e vírgula; use datas `AAAA-MM-DD` e decimais com vírgula. Informe `data_base`, `instituicao`, `conta`, `ativo_id`, `ativo`, `classe`, `moeda` e `valor_mercado`; `emissor`, `pais`, `quantidade` e `preco_medio` são opcionais. As classes são `ações`, `FIIs`, `ETFs`, `CDBs`, `títulos públicos`, `fundos` e `outros`.
+
+Na interface, selecione o arquivo e revise as linhas, os totais, as taxas e os avisos antes de confirmar. Cancelar descarta a prévia; confirmar uma data já existente substitui a carteira daquela data. Uma nova data deve conter todas as posições que se deseja manter nela.
+
+Exemplo de preenchimento (os nomes e valores são fictícios; mantenha o cabeçalho do modelo):
+
+```csv
+data_base;instituicao;conta;ativo_id;ativo;classe;moeda;valor_mercado;emissor;pais;quantidade;preco_medio
+2026-12-17;BTG;Investimentos;PETR4;Petrobras PN;ações;BRL;1250,50;Petrobras;BR;50;25,01
+2026-12-17;XP;Renda Variável;HGLG11;CSHG Logística;FIIs;BRL;980,00;CSHG;BR;8;122,50
+2026-12-17;Conta internacional;Brokerage;AAPL;Apple Inc.;ações;USD;500,00;Apple Inc.;US;2;250,00
+```
+
+Cada linha representa uma posição em uma conta. Use o mesmo `data_base` para todas as posições do arquivo; `ativo_id` deve identificar o instrumento de forma estável. Para campos opcionais desconhecidos, deixe a célula vazia, sem remover os separadores. Atualize a data e substitua os exemplos pelos valores da sua carteira antes de importar.
+
+## MCP local
+
+Configure seu cliente MCP para o transporte Streamable HTTP no endereço `http://127.0.0.1:8080/mcp` (ajuste a porta se usou `APP_PORT`). As ferramentas disponíveis são `portfolio_summary`, `portfolio_positions` e `portfolio_asset`; elas consultam dados e não alteram a carteira. O acesso é local e não possui autenticação para exposição pela internet.
+
+## Verificações
+
+Execute `go test ./...`, `go vet ./...` e `docker compose config`. Sem `TEST_DATABASE_URL`, os testes de integração com PostgreSQL são ignorados.
+
+Para executá-los, use exclusivamente um banco descartável vazio chamado `assessor_test`. Com o serviço `db` do Compose ativo, os comandos abaixo criam esse banco, aplicam o esquema e rodam os testes dentro da rede Docker; a criação falha se o banco já existir, sem substituí-lo. O nome de rede abaixo pressupõe o projeto Compose padrão `assessor`:
+
+```sh
+docker compose exec -T db createdb -U assessor assessor_test
+docker compose exec -T db psql -U assessor -d assessor_test < migrations/001_portfolio.sql
+docker run --rm --network assessor_default -v "$PWD:/src" -w /src \
+  -e TEST_DATABASE_URL='postgres://assessor:assessor@db:5432/assessor_test?sslmode=disable' \
+  golang:1.27 go test ./... -count=1
+```
+
+Após conferir que `assessor_test` foi criado exclusivamente para esta execução e não contém dados necessários, remova-o com `docker compose exec -T db dropdb -U assessor assessor_test`.

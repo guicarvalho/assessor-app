@@ -1,0 +1,1 @@
+{"@odata.context":"https://was-p.bcnet.bcb.gov.br/olinda/servico/PTAX/versao/v1/odata$metadata#_CotacaoMoedaPeriodo","value":[{"paridadeCompra":1.00000,"paridadeVenda":1.00000,"cotacaoCompra":4.88930,"cotacaoVenda":4.88990,"dataHoraCotacao":"2024-01-05 13:10:31.843","tipoBoletim":"Fechamento"}]}
