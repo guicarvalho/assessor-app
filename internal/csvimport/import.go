@@ -23,33 +23,59 @@ func Read(input io.Reader) ([][]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := ValidateRows(rows); err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
+// ValidateRows validates header and data rows (including rows[0]) and normalizes classe in-place.
+func ValidateRows(rows [][]string) error {
 	if len(rows) < 2 {
-		return nil, errors.New("arquivo vazio")
+		return errors.New("arquivo vazio")
 	}
 	columns := map[string]int{}
 	for i, h := range rows[0] {
 		if !utf8.ValidString(h) {
-			return nil, errors.New("UTF-8 inválido")
+			return errors.New("UTF-8 inválido")
 		}
 		if _, ok := columns[h]; ok {
-			return nil, fmt.Errorf("coluna duplicada: %s", h)
+			return fmt.Errorf("coluna duplicada: %s", h)
 		}
 		columns[h] = i
 	}
 	required := []string{"data_base", "instituicao", "conta", "ativo_id", "ativo", "classe", "moeda", "valor_mercado"}
 	for _, h := range required {
 		if _, ok := columns[h]; !ok {
-			return nil, fmt.Errorf("coluna ausente: %s", h)
+			return fmt.Errorf("coluna ausente: %s", h)
 		}
 	}
 	seen := map[string]bool{}
 	classifications := map[string]string{}
+	classes := map[string]string{
+		"ações":               "ações",
+		"fiis":                "FIIs",
+		"etfs":                "ETFs",
+		"etfs internacionais": "ETFs internacionais",
+		"etfs us":             "ETFs internacionais",
+		"cdbs":                "CDBs",
+		"títulos públicos": "títulos públicos",
+		"fundos":           "fundos",
+		"stocks":           "stocks",
+		"reits":            "REITs",
+		"bonds":            "bonds",
+		"treasuries":       "bonds",
+		"outros":           "outros",
+	}
 	var base string
 	for i, row := range rows[1:] {
+		fail := func(s string) error { return fmt.Errorf("linha %d: %s", i+2, s) }
+		if len(row) != len(rows[0]) {
+			return fail("quantidade de colunas inválida")
+		}
 		for j := range row {
 			row[j] = strings.TrimSpace(row[j])
 		}
-		fail := func(s string) ([][]string, error) { return nil, fmt.Errorf("linha %d: %s", i+2, s) }
 		for _, v := range row {
 			if !utf8.ValidString(v) {
 				return fail("UTF-8 inválido")
@@ -74,10 +100,11 @@ func Read(input io.Reader) ([][]string, error) {
 			return fail("posição duplicada")
 		}
 		seen[key] = true
-		classes := map[string]string{"ações": "ações", "fiis": "FIIs", "etfs": "ETFs", "cdbs": "CDBs", "títulos públicos": "títulos públicos", "fundos": "fundos", "outros": "outros"}
-		if normalized, ok := classes[strings.ToLower(strings.TrimSpace(row[columns["classe"]]))]; ok {
-			row[columns["classe"]] = normalized
+		normalized, ok := classes[strings.ToLower(strings.TrimSpace(row[columns["classe"]]))]
+		if !ok {
+			return fail("classe inválida")
 		}
+		row[columns["classe"]] = normalized
 		assetID := row[columns["ativo_id"]]
 		classification := row[columns["classe"]]
 		if previous, ok := classifications[assetID]; ok && previous != classification {
@@ -87,16 +114,11 @@ func Read(input io.Reader) ([][]string, error) {
 		if !currency.MatchString(row[columns["moeda"]]) {
 			return fail("moeda inválida")
 		}
-		switch row[columns["classe"]] {
-		case "ações", "FIIs", "ETFs", "CDBs", "títulos públicos", "fundos", "outros":
-		default:
-			return fail("classe inválida")
-		}
 		for _, h := range []string{"valor_mercado", "quantidade", "preco_medio"} {
 			if j, ok := columns[h]; ok && row[j] != "" && !decimal.MatchString(row[j]) {
 				return fail("decimal inválido: " + h)
 			}
 		}
 	}
-	return rows, nil
+	return nil
 }

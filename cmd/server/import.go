@@ -1,14 +1,19 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"log"
 	"math/big"
 	"net/http"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -17,6 +22,7 @@ import (
 	"assessor/internal/csvimport"
 	"assessor/internal/exchange"
 	"assessor/internal/money"
+	"assessor/internal/pdfimport"
 	"assessor/internal/store"
 )
 
@@ -28,9 +34,10 @@ type preview struct {
 	rates      []store.Rate
 }
 type imports struct {
-	db      *sql.DB
-	mu      sync.Mutex
-	pending map[string]preview
+	db         *sql.DB
+	mu         sync.Mutex
+	pending    map[string]preview
+	extractPDF func(ctx context.Context, filename string, pdfData []byte) ([][]string, error)
 }
 
 func jsonReply(w http.ResponseWriter, status int, data any) {
@@ -41,24 +48,88 @@ func jsonReply(w http.ResponseWriter, status int, data any) {
 func previewFields(headers, row []string) map[string]string {
 	fields := make(map[string]string, len(headers))
 	for i, header := range headers {
-		fields[header] = row[i]
+		if i < len(row) {
+			fields[header] = row[i]
+		} else {
+			fields[header] = ""
+		}
 	}
 	return fields
+}
+func previewRows(rows [][]string) []map[string]string {
+	if len(rows) < 2 {
+		return []map[string]string{}
+	}
+	out := make([]map[string]string, 0, len(rows)-1)
+	for _, row := range rows[1:] {
+		out = append(out, previewFields(rows[0], row))
+	}
+	return out
+}
+func pdfErrorStatus(err error) int {
+	switch {
+	case errors.Is(err, pdfimport.ErrMissingConfig):
+		return http.StatusServiceUnavailable
+	case errors.Is(err, pdfimport.ErrUnreadablePDF):
+		return http.StatusUnprocessableEntity
+	default:
+		return http.StatusBadGateway
+	}
 }
 func rateUnavailable(rate exchange.Rate, err error) bool { return err != nil || rate.Value == nil }
 func (s *imports) upload(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 5<<20)
-	file, _, err := r.FormFile("arquivo")
+	file, header, err := r.FormFile("arquivo")
 	if err != nil {
 		jsonReply(w, 400, map[string]any{"error": "Selecione um arquivo válido"})
 		return
 	}
 	defer file.Close()
-	rows, err := csvimport.Read(file)
-	if err != nil {
-		jsonReply(w, 400, map[string]any{"error": err.Error()})
+
+	var rows [][]string
+	switch strings.ToLower(filepath.Ext(strings.TrimSpace(header.Filename))) {
+	case ".csv":
+		rows, err = csvimport.Read(file)
+		if err != nil {
+			jsonReply(w, 400, map[string]any{"error": err.Error()})
+			return
+		}
+	case ".pdf":
+		pdfData, err := io.ReadAll(file)
+		if err != nil {
+			jsonReply(w, 400, map[string]any{"error": "Selecione um arquivo válido"})
+			return
+		}
+		if s.extractPDF == nil {
+			jsonReply(w, http.StatusServiceUnavailable, map[string]any{"error": pdfimport.ErrMissingConfig.Error()})
+			return
+		}
+		rows, err = s.extractPDF(r.Context(), header.Filename, pdfData)
+		if err != nil {
+			log.Printf("import: pdf extraction failed filename=%q status=%d err=%v", header.Filename, pdfErrorStatus(err), err)
+			jsonReply(w, pdfErrorStatus(err), map[string]any{"error": err.Error()})
+			return
+		}
+		original := previewRows(rows)
+		if err := csvimport.ValidateRows(rows); err != nil {
+			log.Printf("import: pdf validation failed filename=%q err=%v", header.Filename, err)
+			jsonReply(w, http.StatusOK, map[string]any{
+				"token":       "",
+				"rows":        original,
+				"warnings":    []string{},
+				"errors":      []string{err.Error()},
+				"totals":      map[string]any{},
+				"replacement": false,
+			})
+			return
+		}
+	default:
+		jsonReply(w, 400, map[string]any{"error": "Formato de arquivo inválido: envie um arquivo .csv ou .pdf"})
 		return
 	}
+	s.respondPreview(w, r, rows)
+}
+func (s *imports) respondPreview(w http.ResponseWriter, r *http.Request, rows [][]string) {
 	indexes := map[string]int{}
 	for i, h := range rows[0] {
 		indexes[h] = i
@@ -94,35 +165,37 @@ func (s *imports) upload(w http.ResponseWriter, r *http.Request) {
 	b, _ := json.Marshal(p.positions)
 	hash := sha256.Sum256(b)
 	p.hash = hex.EncodeToString(hash[:])
-	err = s.db.QueryRowContext(r.Context(), "SELECT version FROM portfolio_snapshots WHERE data_base=$1", p.date).Scan(&p.version)
-	if err != nil && err != sql.ErrNoRows {
-		jsonReply(w, 500, map[string]string{"error": "Erro ao consultar carteira"})
-		return
-	}
-	date, _ := time.Parse("2006-01-02", p.date)
 	warnings := []string{}
-	previous, err := s.db.QueryContext(r.Context(), `SELECT DISTINCT institution, account FROM portfolio_positions WHERE data_base = (SELECT max(data_base) FROM portfolio_snapshots WHERE data_base <= $1)`, p.date)
-	if err != nil {
-		jsonReply(w, 500, map[string]string{"error": "Erro ao verificar contas anteriores"})
-		return
-	}
-	for previous.Next() {
-		var institution, account string
-		if err := previous.Scan(&institution, &account); err != nil {
+	if s.db != nil {
+		err := s.db.QueryRowContext(r.Context(), "SELECT version FROM portfolio_snapshots WHERE data_base=$1", p.date).Scan(&p.version)
+		if err != nil && err != sql.ErrNoRows {
+			jsonReply(w, 500, map[string]string{"error": "Erro ao consultar carteira"})
+			return
+		}
+		previous, err := s.db.QueryContext(r.Context(), `SELECT DISTINCT institution, account FROM portfolio_positions WHERE data_base = (SELECT max(data_base) FROM portfolio_snapshots WHERE data_base <= $1)`, p.date)
+		if err != nil {
+			jsonReply(w, 500, map[string]string{"error": "Erro ao verificar contas anteriores"})
+			return
+		}
+		for previous.Next() {
+			var institution, account string
+			if err := previous.Scan(&institution, &account); err != nil {
+				previous.Close()
+				jsonReply(w, 500, map[string]string{"error": "Erro ao verificar contas anteriores"})
+				return
+			}
+			if _, ok := totals[institution+" / "+account]; !ok {
+				warnings = append(warnings, "Conta ausente: "+institution+" / "+account)
+			}
+		}
+		if err := previous.Err(); err != nil {
 			previous.Close()
 			jsonReply(w, 500, map[string]string{"error": "Erro ao verificar contas anteriores"})
 			return
 		}
-		if _, ok := totals[institution+" / "+account]; !ok {
-			warnings = append(warnings, "Conta ausente: "+institution+" / "+account)
-		}
-	}
-	if err := previous.Err(); err != nil {
 		previous.Close()
-		jsonReply(w, 500, map[string]string{"error": "Erro ao verificar contas anteriores"})
-		return
 	}
-	previous.Close()
+	date, _ := time.Parse("2006-01-02", p.date)
 	for currency := range currencies {
 		rate, e := (exchange.Client{}).Latest(r.Context(), currency, date)
 		if rateUnavailable(rate, e) {
@@ -165,7 +238,7 @@ func (s *imports) upload(w http.ResponseWriter, r *http.Request) {
 		summary[key] = map[string]any{"subtotal_conhecido_brl": value.FloatString(2), "completo": !accountPending[key]}
 	}
 	tokenBytes := make([]byte, 32)
-	if _, err = rand.Read(tokenBytes); err != nil {
+	if _, err := rand.Read(tokenBytes); err != nil {
 		jsonReply(w, 500, map[string]string{"error": "Erro ao criar prévia"})
 		return
 	}
@@ -196,13 +269,20 @@ func (s *imports) action(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Replace bool `json:"replace"`
+		Replace bool   `json:"replace"`
+		Mode    string `json:"mode"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		jsonReply(w, 400, map[string]string{"error": "Confirmação inválida"})
 		return
 	}
-	if err := store.Confirm(r.Context(), s.db, p.date, p.hash, p.version, req.Replace, p.positions, p.rates); err != nil {
+	var err error
+	if req.Mode == "append" {
+		err = store.Append(r.Context(), s.db, p.date, p.hash, p.version, p.positions, p.rates)
+	} else {
+		err = store.Confirm(r.Context(), s.db, p.date, p.hash, p.version, req.Replace || req.Mode == "replace", p.positions, p.rates)
+	}
+	if err != nil {
 		jsonReply(w, 409, map[string]string{"error": fmt.Sprint(err)})
 		return
 	}
