@@ -296,9 +296,20 @@ function notify(message){const node=el('message');if(!node)return;node.innerHTML
 el('date')?.addEventListener('change',()=>{portfolio();historyChart(el('date').value);}); el('latest-date')?.addEventListener('click',()=>{el('date').value='';portfolio();historyChart('');}); el('refresh')?.addEventListener('click',()=>{portfolio();historyChart(el('date')?.value||'');}); dates().catch(error); portfolio(); historyChart(el('date')?.value||'');
 
 const themeButton=el('theme-toggle');
-const savedTheme=localStorage.getItem('assessor-theme');
-if(savedTheme==='dark'||(!savedTheme&&matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.dataset.theme='dark';
+const systemDarkQuery=window.matchMedia('(prefers-color-scheme: dark)');
+localStorage.removeItem('assessor-theme');
+function applyTheme(dark){
+  document.documentElement.dataset.theme=dark?'dark':'light';
+  updateThemeControl();
+  if(lastPortfolioData){
+    const cls=(lastPortfolioData.groups||[]).filter(x=>x.dimension==='classe');
+    renderAllocationChart(cls);
+    renderInstitutionChart(lastPortfolioData);
+  }
+  if(lastHistoryPoints)renderHistoryChart(lastHistoryPoints);
+}
 function updateThemeControl(){const dark=document.documentElement.dataset.theme==='dark';const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.setAttribute('content',dark?'#151813':'#f6f7f4');if(!themeButton)return;themeButton.setAttribute('aria-pressed',String(dark));themeButton.innerHTML=`<i data-lucide="${dark?'sun':'moon'}"></i><span>${dark?'Modo claro':'Modo noturno'}</span>`;icons();}
-updateThemeControl();
-themeButton?.addEventListener('click',()=>{const dark=document.documentElement.dataset.theme!=='dark';document.documentElement.dataset.theme=dark?'dark':'light';localStorage.setItem('assessor-theme',dark?'dark':'light');updateThemeControl();if(lastPortfolioData){const cls=(lastPortfolioData.groups||[]).filter(x=>x.dimension==='classe');renderAllocationChart(cls);renderInstitutionChart(lastPortfolioData);}if(lastHistoryPoints)renderHistoryChart(lastHistoryPoints);});
+applyTheme(systemDarkQuery.matches);
+systemDarkQuery.addEventListener?.('change',e=>applyTheme(e.matches));
+themeButton?.addEventListener('click',()=>applyTheme(document.documentElement.dataset.theme!=='dark'));
 if('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(()=>{});
