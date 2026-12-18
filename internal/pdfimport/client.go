@@ -33,7 +33,7 @@ const systemPrompt = `Você é um extrator de posições de carteiras de investi
 Extraia todas as posições identificáveis e responda exclusivamente com um objeto JSON no formato:
 {"positions":[{"data_base":"YYYY-MM-DD","instituicao":"","conta":"","ativo_id":"","ativo":"","classe":"","moeda":"BRL","valor_mercado":"0,00","emissor":"","pais":"","quantidade":"","preco_medio":""}]}
 Use strings para todos os campos, separador decimal com vírgula (ex: "1500,50") e data_base no formato YYYY-MM-DD.
-As classes válidas são: ações, FIIs, ETFs, CDBs, títulos públicos, fundos, outros.
+As classes válidas são: ações, FIIs, ETFs, CDBs, títulos públicos, fundos, stocks, REITs, bonds, outros.
 Se o PDF estiver ilegível ou não contiver posições identificáveis, retorne {"positions":[]}.`
 
 // Client calls an OpenAI-compatible chat completions endpoint to extract portfolio rows from a PDF.

@@ -72,6 +72,29 @@ func TestValidateRows(t *testing.T) {
 		}
 	})
 
+	t.Run("aceita e normaliza categorias americanas", func(t *testing.T) {
+		for _, tc := range []struct {
+			input string
+			want  string
+		}{
+			{"Stocks", "stocks"},
+			{"reits", "REITs"},
+			{"Bonds", "bonds"},
+			{"Treasuries", "bonds"},
+		} {
+			rows := [][]string{
+				baseHeader,
+				makeRow(map[string]string{"classe": tc.input, "moeda": "USD"}),
+			}
+			if err := ValidateRows(rows); err != nil {
+				t.Fatalf("classe %q retornou erro inesperado: %v", tc.input, err)
+			}
+			if got := rows[1][5]; got != tc.want {
+				t.Fatalf("classe %q normalizada = %q, esperado %q", tc.input, got, tc.want)
+			}
+		}
+	})
+
 	for _, col := range baseHeader {
 		t.Run("campo obrigatorio vazio: "+col, func(t *testing.T) {
 			rows := [][]string{

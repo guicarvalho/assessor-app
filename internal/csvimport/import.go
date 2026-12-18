@@ -52,7 +52,19 @@ func ValidateRows(rows [][]string) error {
 	}
 	seen := map[string]bool{}
 	classifications := map[string]string{}
-	classes := map[string]string{"ações": "ações", "fiis": "FIIs", "etfs": "ETFs", "cdbs": "CDBs", "títulos públicos": "títulos públicos", "fundos": "fundos", "outros": "outros"}
+	classes := map[string]string{
+		"ações":            "ações",
+		"fiis":             "FIIs",
+		"etfs":             "ETFs",
+		"cdbs":             "CDBs",
+		"títulos públicos": "títulos públicos",
+		"fundos":           "fundos",
+		"stocks":           "stocks",
+		"reits":            "REITs",
+		"bonds":            "bonds",
+		"treasuries":       "bonds",
+		"outros":           "outros",
+	}
 	var base string
 	for i, row := range rows[1:] {
 		fail := func(s string) error { return fmt.Errorf("linha %d: %s", i+2, s) }
@@ -86,9 +98,11 @@ func ValidateRows(rows [][]string) error {
 			return fail("posição duplicada")
 		}
 		seen[key] = true
-		if normalized, ok := classes[strings.ToLower(strings.TrimSpace(row[columns["classe"]]))]; ok {
-			row[columns["classe"]] = normalized
+		normalized, ok := classes[strings.ToLower(strings.TrimSpace(row[columns["classe"]]))]
+		if !ok {
+			return fail("classe inválida")
 		}
+		row[columns["classe"]] = normalized
 		assetID := row[columns["ativo_id"]]
 		classification := row[columns["classe"]]
 		if previous, ok := classifications[assetID]; ok && previous != classification {
@@ -97,11 +111,6 @@ func ValidateRows(rows [][]string) error {
 		classifications[assetID] = classification
 		if !currency.MatchString(row[columns["moeda"]]) {
 			return fail("moeda inválida")
-		}
-		switch row[columns["classe"]] {
-		case "ações", "FIIs", "ETFs", "CDBs", "títulos públicos", "fundos", "outros":
-		default:
-			return fail("classe inválida")
 		}
 		for _, h := range []string{"valor_mercado", "quantidade", "preco_medio"} {
 			if j, ok := columns[h]; ok && row[j] != "" && !decimal.MatchString(row[j]) {
