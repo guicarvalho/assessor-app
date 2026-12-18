@@ -298,6 +298,6 @@ el('date')?.addEventListener('change',()=>{portfolio();historyChart(el('date').v
 const themeButton=el('theme-toggle');
 const savedTheme=localStorage.getItem('assessor-theme');
 if(savedTheme==='dark'||(!savedTheme&&matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.dataset.theme='dark';
-function updateThemeControl(){if(!themeButton)return;const dark=document.documentElement.dataset.theme==='dark';themeButton.setAttribute('aria-pressed',String(dark));themeButton.innerHTML=`<i data-lucide="${dark?'sun':'moon'}"></i><span>${dark?'Modo claro':'Modo noturno'}</span>`;icons();}
+function updateThemeControl(){const dark=document.documentElement.dataset.theme==='dark';const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.setAttribute('content',dark?'#151813':'#f6f7f4');if(!themeButton)return;themeButton.setAttribute('aria-pressed',String(dark));themeButton.innerHTML=`<i data-lucide="${dark?'sun':'moon'}"></i><span>${dark?'Modo claro':'Modo noturno'}</span>`;icons();}
 updateThemeControl();
 themeButton?.addEventListener('click',()=>{const dark=document.documentElement.dataset.theme!=='dark';document.documentElement.dataset.theme=dark?'dark':'light';localStorage.setItem('assessor-theme',dark?'dark':'light');updateThemeControl();if(lastPortfolioData){const cls=(lastPortfolioData.groups||[]).filter(x=>x.dimension==='classe');renderAllocationChart(cls);renderInstitutionChart(lastPortfolioData);}if(lastHistoryPoints)renderHistoryChart(lastHistoryPoints);});
