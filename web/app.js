@@ -6,7 +6,8 @@ const categoryIcon = value => ({equities:'chart-no-axes-combined',fiis:'building
 const money = value => value == null ? 'Pendente' : Number(value).toLocaleString('pt-BR', {style:'currency',currency:'BRL'});
 const PRIVACY_KEY = 'assessor-privacy';
 const MASK = 'R$ ••••';
-let privacyOn = localStorage.getItem(PRIVACY_KEY) === '1';
+let privacyOn = false;
+try { privacyOn = localStorage.getItem(PRIVACY_KEY) === '1'; } catch(e) {}
 const displayMoney = value => { if (value == null) return money(value); return privacyOn ? MASK : money(value); };
 const displayOriginal = (currency, value) => { if (value == null || String(value).trim() === '') return `${safe(currency)} ${safe(value)}`; return privacyOn ? MASK : `${safe(currency)} ${safe(value)}`; };
 const csvCell = value => { const s = String(value ?? ''); return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
@@ -278,16 +279,12 @@ function renderHistoryChart(points) {
   });
 }
 function renderPortfolioView({data:d,data_base,warnings}) {
-  renderInstitutionChart(d);
   if(el('summary')) el('summary').innerHTML = `<strong>${displayMoney(d.complete ? d.total_brl : d.known_subtotal_brl)}</strong><p class="summary-meta">${new Date(data_base+'T00:00:00').toLocaleDateString('pt-BR')} · ${(d.positions||[]).length} ${(d.positions||[]).length===1?'ativo':'ativos'}</p>` + (warnings || []).map(w => `<p class="summary-note">${safe(w.message || w)}</p>`).join('');
   const groups = d.groups || [];
+  const classes=groups.filter(x=>x.dimension==='classe');
   if(el('groups')) {
-    const classes=groups.filter(x=>x.dimension==='classe');
     const bar=el('allocation-bar');
-    if(bar) {
-      renderAllocationChart(classes);
-      bar.setAttribute('aria-label',classes.map(x=>`${categoryLabel(x.label)}: ${x.percent??'—'}%`).join(', '));
-    }
+    if(bar) bar.setAttribute('aria-label',classes.map(x=>`${categoryLabel(x.label)}: ${x.percent??'—'}%`).join(', '));
     el('groups').innerHTML=classes.map((x,i)=>`<div class="legend-item" style="--swatch:${categoryColor(x.label)}"><span>${safe(categoryLabel(x.label))}</span><b>${x.percent==null?'—':safe(x.percent)+'%'}</b><strong>${displayMoney(x.value_brl)}</strong></div>`).join('');
     const count=el('asset-count'); if(count) count.textContent=(d.positions||[]).length;
     const inst=el('institution-count'); if(inst) inst.textContent=new Set((d.positions||[]).flatMap(p=>(p.accounts||[]).map(a=>a.institution))).size;
@@ -297,8 +294,8 @@ function renderPortfolioView({data:d,data_base,warnings}) {
   if(el('positions-content')) {
     if(!positions.length){el('positions-content').innerHTML='<p>Nenhuma posição encontrada nesta data.</p>';}
     else {
-      const classes=[...new Set(positions.map(p=>p.class))].sort((a,b)=>categoryLabel(a).localeCompare(categoryLabel(b),'pt-BR'));
-      el('positions-content').innerHTML=classes.map(cls=>{
+      const posClasses=[...new Set(positions.map(p=>p.class))].sort((a,b)=>categoryLabel(a).localeCompare(categoryLabel(b),'pt-BR'));
+      el('positions-content').innerHTML=posClasses.map(cls=>{
         const items=positions.filter(p=>p.class===cls);
         const sum=items.reduce((n,p)=>n+Number(p.value_brl||0),0);
         return `<details class="asset-class-section"><summary class="asset-class-heading"><div class="class-heading-main"><span class="class-title category-${categoryKey(cls)}">${safe(categoryLabel(cls))}</span><span class="asset-count-label">${items.length} ${items.length===1?'ativo':'ativos'}</span></div><div class="class-heading-right"><strong>${displayMoney(sum)}</strong><i class="accordion-chevron" data-lucide="chevron-down" aria-hidden="true"></i></div></summary><div class="asset-list">${items.map(p=>`<article class="asset-row"><div class="asset-mark category-${categoryKey(p.class)}"><i data-lucide="${categoryIcon(p.class)}"></i></div><div class="asset-main"><strong>${safe(p.asset)}</strong><span>${safe(p.asset_id)} · ${(p.accounts||[]).map(a=>`${safe(a.institution)} / ${safe(a.account)}`).join(', ')}</span></div><div class="asset-value"><strong>${displayMoney(p.value_brl)}</strong><span>${(p.accounts||[]).map(a=>displayOriginal(a.currency,a.value_original)).join(' · ')}</span></div></article>`).join('')}</div></details>`;
@@ -306,6 +303,8 @@ function renderPortfolioView({data:d,data_base,warnings}) {
     }
   }
   icons();
+  try { renderInstitutionChart(d); } catch(e) { /* falha de gráfico não pode impedir o mascaramento */ }
+  try { if(el('groups') && el('allocation-bar')) renderAllocationChart(classes); } catch(e) { /* idem */ }
 }
 async function portfolio() {
   if(!el('summary') && !el('positions-content')) return;
@@ -378,7 +377,7 @@ function updatePrivacyControl(){
 }
 privacyButton?.addEventListener('click',()=>{
   privacyOn=!privacyOn;
-  if(privacyOn)localStorage.setItem(PRIVACY_KEY,'1');else localStorage.removeItem(PRIVACY_KEY);
+  try { if(privacyOn)localStorage.setItem(PRIVACY_KEY,'1');else localStorage.removeItem(PRIVACY_KEY); } catch(e) {}
   updatePrivacyControl();
   if(lastPortfolioView)renderPortfolioView(lastPortfolioView);
   if(lastHistoryPoints)renderHistoryChart(lastHistoryPoints);
