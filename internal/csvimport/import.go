@@ -53,10 +53,12 @@ func ValidateRows(rows [][]string) error {
 	seen := map[string]bool{}
 	classifications := map[string]string{}
 	classes := map[string]string{
-		"ações":            "ações",
-		"fiis":             "FIIs",
-		"etfs":             "ETFs",
-		"cdbs":             "CDBs",
+		"ações":               "ações",
+		"fiis":                "FIIs",
+		"etfs":                "ETFs",
+		"etfs internacionais": "ETFs internacionais",
+		"etfs us":             "ETFs internacionais",
+		"cdbs":                "CDBs",
 		"títulos públicos": "títulos públicos",
 		"fundos":           "fundos",
 		"stocks":           "stocks",

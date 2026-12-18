@@ -81,6 +81,8 @@ func TestValidateRows(t *testing.T) {
 			{"reits", "REITs"},
 			{"Bonds", "bonds"},
 			{"Treasuries", "bonds"},
+			{"etfs internacionais", "ETFs internacionais"},
+			{"ETFs US", "ETFs internacionais"},
 		} {
 			rows := [][]string{
 				baseHeader,
