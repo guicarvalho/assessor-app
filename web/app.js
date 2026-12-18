@@ -40,13 +40,154 @@ async function dates() {
   if(current && [...select.options].some(o=>o.value===current)) select.value=current;
 }
 function error(e) { const target=(importPanel&&!importPanel.hidden&&el('import-message'))||el('message'); if(target) target.innerHTML = `<p class="alert" role="alert">${safe(e.message)}</p>`; }
+const chartInstances={allocation:null,history:null,institution:null};
+let lastHistoryPoints=null,lastPortfolioData=null;
+function destroyChart(key){if(chartInstances[key]){chartInstances[key].destroy();chartInstances[key]=null;}}
+function chartTheme(){
+  const dark=document.documentElement.dataset.theme==='dark';
+  return {
+    dark,
+    text:dark?'#b4bbae':'#62685f',
+    strong:dark?'#edf0e9':'#171a16',
+    grid:dark?'rgba(255,255,255,0.08)':'rgba(23,26,22,0.07)',
+    accent:dark?'#b8fa37':'#4b9200',
+    accentFillTop:dark?'rgba(184,250,55,0.22)':'rgba(75,146,0,0.18)',
+    accentFillBottom:dark?'rgba(184,250,55,0.0)':'rgba(75,146,0,0.0)',
+    bar:dark?'#9de541':'#63b900',
+    barHover:dark?'#b8fa37':'#4b9200',
+    tooltipBg:dark?'#20251e':'#171a16',
+    tooltipBorder:dark?'#3a4135':'#2b3127'
+  };
+}
+function baseTooltip(theme){
+  return {
+    backgroundColor:theme.tooltipBg,
+    titleColor:'#edf0e9',
+    bodyColor:'#edf0e9',
+    borderColor:theme.tooltipBorder,
+    borderWidth:1,
+    padding:10,
+    cornerRadius:8,
+    displayColors:true,
+    titleFont:{family:"'DM Sans', sans-serif",size:12,weight:'600'},
+    bodyFont:{family:"'DM Sans', sans-serif",size:13,weight:'600'}
+  };
+}
+function renderAllocationChart(classes){
+  const bar=el('allocation-bar');
+  if(!bar)return;
+  destroyChart('allocation');
+  const valid=(classes||[]).filter(x=>Number(x.value_brl)>0);
+  if(!valid.length){bar.innerHTML='';return;}
+  if(!window.Chart){
+    const total=valid.reduce((n,x)=>n+Number(x.value_brl||0),0);
+    bar.innerHTML=valid.map(x=>`<span style="width:${total?Number(x.value_brl)/total*100:0}%;background:${categoryColor(x.label)}" title="${safe(categoryLabel(x.label))}: ${money(x.value_brl)}"></span>`).join('');
+    return;
+  }
+  bar.innerHTML='<div class="chart-canvas-wrap allocation-canvas-wrap"><canvas></canvas></div>';
+  const canvas=bar.querySelector('canvas');
+  const theme=chartTheme();
+  const total=valid.reduce((n,x)=>n+Number(x.value_brl||0),0);
+  chartInstances.allocation=new Chart(canvas,{
+    type:'bar',
+    data:{
+      labels:['Distribuição'],
+      datasets:valid.map((x,i)=>({
+        label:categoryLabel(x.label),
+        data:[Number(x.value_brl)],
+        backgroundColor:categoryColor(x.label),
+        borderWidth:0,
+        borderSkipped:false,
+        borderRadius:valid.length===1?8:(i===0?{topLeft:8,bottomLeft:8}:i===valid.length-1?{topRight:8,bottomRight:8}:0),
+        barThickness:14,
+        percent:x.percent
+      }))
+    },
+    options:{
+      indexAxis:'y',
+      responsive:true,
+      maintainAspectRatio:false,
+      animation:{duration:250},
+      plugins:{
+        legend:{display:false},
+        tooltip:{
+          ...baseTooltip(theme),
+          callbacks:{
+            title:()=>'Distribuição por classe',
+            label:ctx=>` ${ctx.dataset.label}: ${money(ctx.raw)}${ctx.dataset.percent!=null?` (${ctx.dataset.percent}%)`:''}`
+          }
+        }
+      },
+      scales:{
+        x:{stacked:true,display:false,max:total},
+        y:{stacked:true,display:false}
+      }
+    }
+  });
+}
 function renderInstitutionChart(data) {
+  lastPortfolioData=data;
   const target=el('institution-chart');
   if(!target)return;
+  destroyChart('institution');
   const groups=(data?.groups||[]).filter(x=>x.dimension==='instituicao').sort((a,b)=>Number(b.value_brl)-Number(a.value_brl));
   if(!groups.length){target.innerHTML='<p class="chart-empty">Não há valores convertidos por instituição nesta data.</p>';return;}
-  const max=Math.max(...groups.map(x=>Number(x.value_brl)||0),0);
-  target.innerHTML=`${data.complete?'':'<p class="chart-note">Subtotal convertido; a carteira está parcial.</p>'}<ul class="institution-list">${groups.map(x=>`<li><span class="institution-name">${safe(x.label)}</span><span class="institution-track" aria-hidden="true"><i style="width:${max?Number(x.value_brl)/max*100:0}%"></i></span><span class="institution-amount"><strong>${money(x.value_brl)}</strong>${x.percent==null?'':`<small>${safe(x.percent)}%</small>`}</span></li>`).join('')}</ul>`;
+  if(!window.Chart){
+    const max=Math.max(...groups.map(x=>Number(x.value_brl)||0),0);
+    target.innerHTML=`${data.complete?'':'<p class="chart-note">Subtotal convertido; a carteira está parcial.</p>'}<ul class="institution-list">${groups.map(x=>`<li><span class="institution-name">${safe(x.label)}</span><span class="institution-track" aria-hidden="true"><i style="width:${max?Number(x.value_brl)/max*100:0}%"></i></span><span class="institution-amount"><strong>${money(x.value_brl)}</strong>${x.percent==null?'':`<small>${safe(x.percent)}%</small>`}</span></li>`).join('')}</ul>`;
+    return;
+  }
+  const h=Math.max(170,groups.length*44+32);
+  target.innerHTML=`${data.complete?'':'<p class="chart-note">Subtotal convertido; a carteira está parcial.</p>'}<div class="chart-canvas-wrap" style="height:${h}px"><canvas></canvas></div>`;
+  const canvas=target.querySelector('canvas');
+  const theme=chartTheme();
+  const compact=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL',notation:'compact',maximumFractionDigits:1});
+  chartInstances.institution=new Chart(canvas,{
+    type:'bar',
+    data:{
+      labels:groups.map(x=>x.label),
+      datasets:[{
+        label:'Patrimônio',
+        data:groups.map(x=>Number(x.value_brl)),
+        backgroundColor:theme.bar,
+        hoverBackgroundColor:theme.barHover,
+        borderRadius:6,
+        borderSkipped:false,
+        maxBarThickness:22
+      }]
+    },
+    options:{
+      indexAxis:'y',
+      responsive:true,
+      maintainAspectRatio:false,
+      interaction:{mode:'index',axis:'y',intersect:false},
+      plugins:{
+        legend:{display:false},
+        tooltip:{
+          ...baseTooltip(theme),
+          displayColors:false,
+          callbacks:{
+            label:ctx=>{
+              const g=groups[ctx.dataIndex];
+              return `${money(ctx.raw)}${g?.percent!=null?` (${g.percent}%)`:''}`;
+            }
+          }
+        }
+      },
+      scales:{
+        x:{
+          grid:{color:theme.grid},
+          border:{display:false},
+          ticks:{color:theme.text,font:{size:11},callback:v=>compact.format(v)}
+        },
+        y:{
+          grid:{display:false},
+          border:{display:false},
+          ticks:{color:theme.strong,font:{size:12,weight:'600'}}
+        }
+      }
+    }
+  });
 }
 let historyRequest=0;
 async function historyChart(date='') {
@@ -62,28 +203,76 @@ async function historyChart(date='') {
   }
 }
 function renderHistoryChart(points) {
+  lastHistoryPoints=points;
   const target=el('history-chart');
   if(!target)return;
-  const complete=points.filter(x=>x.complete&&x.value_brl!=null&&Number.isFinite(Number(x.value_brl)));
+  destroyChart('history');
+  const complete=(points||[]).filter(x=>x.complete&&x.value_brl!=null&&Number.isFinite(Number(x.value_brl)));
   if(complete.length<2){
-    target.innerHTML=`<p class="chart-empty">${points.length?'São necessárias duas datas com conversão completa para traçar a evolução.':'O histórico aparecerá após confirmar a primeira carteira.'}</p>`;
+    target.innerHTML=`<p class="chart-empty">${points?.length?'São necessárias duas datas com conversão completa para traçar a evolução.':'O histórico aparecerá após confirmar a primeira carteira.'}</p>`;
     return;
   }
-  const width=720,height=270,pad={top:16,right:18,bottom:38,left:92},plotW=width-pad.left-pad.right,plotH=height-pad.top-pad.bottom;
-  let values=complete.map(x=>Number(x.value_brl)),min=Math.min(...values),max=Math.max(...values);
-  if(min===max){const delta=Math.abs(max)*.08||1;min-=delta;max+=delta;}
-  const y=value=>pad.top+(max-value)/(max-min)*plotH;
-  const x=index=>pad.left+index/(points.length-1)*plotW;
-  const amountAxis=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL',notation:'compact',maximumFractionDigits:1});
   const dateLabel=value=>{const [year,month,day]=value.split('-').map(Number);return new Intl.DateTimeFormat('pt-BR',{day:'2-digit',month:'short',year:'2-digit',timeZone:'UTC'}).format(new Date(Date.UTC(year,month-1,day,12)));};
-  let path='',open=false;
-  points.forEach((point,index)=>{if(!point.complete||point.value_brl==null){open=false;return;}path+=`${open?'L':'M'}${x(index).toFixed(1)},${y(Number(point.value_brl)).toFixed(1)} `;open=true;});
-  const grid=Array.from({length:4},(_,i)=>{const value=max-(max-min)*i/3,py=pad.top+plotH*i/3;return `<g><line class="chart-gridline" x1="${pad.left}" y1="${py}" x2="${width-pad.right}" y2="${py}"/><text class="chart-axis-label" x="${pad.left-10}" y="${py+4}" text-anchor="end">${amountAxis.format(value)}</text></g>`}).join('');
-  const last=complete[complete.length-1],lastIndex=points.indexOf(last),desc=`${complete.length} snapshots com conversão completa, de ${dateLabel(complete[0].data_base)} a ${dateLabel(last.data_base)}. Valores entre ${money(Math.min(...values))} e ${money(Math.max(...values))}.`;
-  const xTickIndices=[0,Math.floor((points.length-1)/2),points.length-1]; const xLabels=xTickIndices.filter((v,i,a)=>a.indexOf(v)===i).map(index=>`<text class="chart-axis-label" x="${x(index)}" y="${height-8}" text-anchor="${index===0?'start':index===points.length-1?'end':'middle'}">${dateLabel(points[index].data_base)}</text>`).join('');
-  target.innerHTML=`<svg class="history-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${safe(desc)}"><title>Evolução do patrimônio</title><desc>${safe(desc)}</desc>${grid}${xLabels}<path class="history-line" d="${path.trim()}"/><circle class="history-point" cx="${x(lastIndex)}" cy="${y(Number(last.value_brl))}" r="4"><title>${dateLabel(last.data_base)}: ${money(last.value_brl)}</title></circle></svg>${points.some(x=>!x.complete)?'<p class="chart-note">Datas sem conversão completa não entram no traçado.</p>':''}`;
+  const compact=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL',notation:'compact',maximumFractionDigits:1});
+  target.innerHTML=`<div class="chart-canvas-wrap history-canvas-wrap"><canvas></canvas></div>${points.some(x=>!x.complete)?'<p class="chart-note">Datas sem conversão completa não entram no traçado.</p>':''}`;
+  if(!window.Chart)return;
+  const canvas=target.querySelector('canvas');
+  const ctx2d=canvas.getContext('2d');
+  const theme=chartTheme();
+  const grad=ctx2d.createLinearGradient(0,0,0,240);
+  grad.addColorStop(0,theme.accentFillTop);
+  grad.addColorStop(1,theme.accentFillBottom);
+  chartInstances.history=new Chart(canvas,{
+    type:'line',
+    data:{
+      labels:points.map(p=>dateLabel(p.data_base)),
+      datasets:[{
+        label:'Patrimônio',
+        data:points.map(p=>(p.complete&&p.value_brl!=null&&Number.isFinite(Number(p.value_brl)))?Number(p.value_brl):null),
+        borderColor:theme.accent,
+        backgroundColor:grad,
+        borderWidth:2.5,
+        tension:0.25,
+        fill:true,
+        spanGaps:false,
+        pointRadius:3,
+        pointHoverRadius:6,
+        pointBackgroundColor:theme.accent,
+        pointHoverBackgroundColor:theme.accent,
+        pointBorderColor:theme.dark?'#1d211b':'#ffffff',
+        pointBorderWidth:2
+      }]
+    },
+    options:{
+      responsive:true,
+      maintainAspectRatio:false,
+      interaction:{mode:'index',intersect:false},
+      plugins:{
+        legend:{display:false},
+        tooltip:{
+          ...baseTooltip(theme),
+          displayColors:false,
+          callbacks:{
+            label:ctx=>ctx.raw==null?'Conversão incompleta':money(ctx.raw)
+          }
+        }
+      },
+      scales:{
+        x:{
+          grid:{display:false},
+          border:{display:false},
+          ticks:{color:theme.text,font:{size:11},maxRotation:0,autoSkip:true,maxTicksLimit:6}
+        },
+        y:{
+          grid:{color:theme.grid},
+          border:{display:false},
+          ticks:{color:theme.text,font:{size:11},callback:v=>compact.format(v)}
+        }
+      }
+    }
+  });
 }
-async function portfolio() { if(!el('summary') && !el('positions-content')) return; try { if(el('message')) el('message').textContent = '';  const date = el('date').value; const r = await request('/api/portfolio' + (date ? `?date=${encodeURIComponent(date)}` : '')); if (r.status === 'not_found' || !r.data) { const empty = date ? 'Não há carteira registrada nesta data.' : 'Nenhuma carteira confirmada. Importe um arquivo para começar.'; if(el('summary')) el('summary').innerHTML = `<p>${empty}</p>`; if(el('groups')) el('groups').innerHTML = ''; if(el('allocation-bar')) { el('allocation-bar').innerHTML = ''; el('allocation-bar').setAttribute('aria-label',empty); } for(const id of ['asset-count','institution-count','coverage']) if(el(id)) el(id).textContent = '—'; if(el('positions-content')) el('positions-content').innerHTML = `<p>${date ? empty : 'Não há posições registradas nesta data.'}</p>`; renderInstitutionChart(null); return; } const d = r.data; renderInstitutionChart(d); if(el('summary')) el('summary').innerHTML = `<strong>${money(d.complete ? d.total_brl : d.known_subtotal_brl)}</strong><p class="summary-meta">${new Date(r.data_base+'T00:00:00').toLocaleDateString('pt-BR')} · ${(d.positions||[]).length} ${(d.positions||[]).length===1?'ativo':'ativos'}</p>` + (r.warnings || []).map(w => `<p class="summary-note">${safe(w.message || w)}</p>`).join(''); const groups = d.groups || []; if(el('groups')) { const classes=groups.filter(x=>x.dimension==='classe'); const total=classes.reduce((n,x)=>n+Number(x.value_brl||0),0); const bar=el('allocation-bar'); if(bar) { bar.innerHTML=classes.map((x,i)=>`<span style="width:${total?Number(x.value_brl)/total*100:0}%;background:${categoryColor(x.label)}" title="${safe(categoryLabel(x.label))}"></span>`).join(''); bar.setAttribute('aria-label',classes.map(x=>`${categoryLabel(x.label)}: ${x.percent??'—'}%`).join(', ')); } el('groups').innerHTML=classes.map((x,i)=>`<div class="legend-item" style="--swatch:${categoryColor(x.label)}"><span>${safe(categoryLabel(x.label))}</span><b>${x.percent==null?'—':safe(x.percent)+'%'}</b><strong>${money(x.value_brl)}</strong></div>`).join(''); const count=el('asset-count'); if(count) count.textContent=(d.positions||[]).length; const inst=el('institution-count'); if(inst) inst.textContent=new Set((d.positions||[]).flatMap(p=>(p.accounts||[]).map(a=>a.institution))).size; const cov=el('coverage'); if(cov) cov.textContent=d.complete?'Completa':'Parcial'; } const positions = d.positions || []; if(el('positions-content')) { if(!positions.length){el('positions-content').innerHTML='<p>Nenhuma posição encontrada nesta data.</p>';}else{const classes=[...new Set(positions.map(p=>p.class))].sort((a,b)=>categoryLabel(a).localeCompare(categoryLabel(b),'pt-BR'));el('positions-content').innerHTML=classes.map(cls=>{const items=positions.filter(p=>p.class===cls);const sum=items.reduce((n,p)=>n+Number(p.value_brl||0),0);return `<details class="asset-class-section"><summary class="asset-class-heading"><div class="class-heading-main"><span class="class-title category-${categoryKey(cls)}">${safe(categoryLabel(cls))}</span><span class="asset-count-label">${items.length} ${items.length===1?'ativo':'ativos'}</span></div><div class="class-heading-right"><strong>${money(sum)}</strong><i class="accordion-chevron" data-lucide="chevron-down" aria-hidden="true"></i></div></summary><div class="asset-list">${items.map(p=>`<article class="asset-row"><div class="asset-mark category-${categoryKey(p.class)}"><i data-lucide="${categoryIcon(p.class)}"></i></div><div class="asset-main"><strong>${safe(p.asset)}</strong><span>${safe(p.asset_id)} · ${(p.accounts||[]).map(a=>`${safe(a.institution)} / ${safe(a.account)}`).join(', ')}</span></div><div class="asset-value"><strong>${money(p.value_brl)}</strong><span>${(p.accounts||[]).map(a=>`${safe(a.currency)} ${safe(a.value_original)}`).join(' · ')}</span></div></article>`).join('')}</div></details>`}).join('');}} icons(); } catch(e) { error(e); } }
+async function portfolio() { if(!el('summary') && !el('positions-content')) return; try { if(el('message')) el('message').textContent = '';  const date = el('date').value; const r = await request('/api/portfolio' + (date ? `?date=${encodeURIComponent(date)}` : '')); if (r.status === 'not_found' || !r.data) { const empty = date ? 'Não há carteira registrada nesta data.' : 'Nenhuma carteira confirmada. Importe um arquivo para começar.'; if(el('summary')) el('summary').innerHTML = `<p>${empty}</p>`; if(el('groups')) el('groups').innerHTML = ''; if(el('allocation-bar')) { el('allocation-bar').innerHTML = ''; el('allocation-bar').setAttribute('aria-label',empty); } for(const id of ['asset-count','institution-count','coverage']) if(el(id)) el(id).textContent = '—'; if(el('positions-content')) el('positions-content').innerHTML = `<p>${date ? empty : 'Não há posições registradas nesta data.'}</p>`; renderInstitutionChart(null); return; } const d = r.data; renderInstitutionChart(d); if(el('summary')) el('summary').innerHTML = `<strong>${money(d.complete ? d.total_brl : d.known_subtotal_brl)}</strong><p class="summary-meta">${new Date(r.data_base+'T00:00:00').toLocaleDateString('pt-BR')} · ${(d.positions||[]).length} ${(d.positions||[]).length===1?'ativo':'ativos'}</p>` + (r.warnings || []).map(w => `<p class="summary-note">${safe(w.message || w)}</p>`).join(''); const groups = d.groups || []; if(el('groups')) { const classes=groups.filter(x=>x.dimension==='classe'); const total=classes.reduce((n,x)=>n+Number(x.value_brl||0),0); const bar=el('allocation-bar'); if(bar) { renderAllocationChart(classes); bar.setAttribute('aria-label',classes.map(x=>`${categoryLabel(x.label)}: ${x.percent??'—'}%`).join(', ')); } el('groups').innerHTML=classes.map((x,i)=>`<div class="legend-item" style="--swatch:${categoryColor(x.label)}"><span>${safe(categoryLabel(x.label))}</span><b>${x.percent==null?'—':safe(x.percent)+'%'}</b><strong>${money(x.value_brl)}</strong></div>`).join(''); const count=el('asset-count'); if(count) count.textContent=(d.positions||[]).length; const inst=el('institution-count'); if(inst) inst.textContent=new Set((d.positions||[]).flatMap(p=>(p.accounts||[]).map(a=>a.institution))).size; const cov=el('coverage'); if(cov) cov.textContent=d.complete?'Completa':'Parcial'; } const positions = d.positions || []; if(el('positions-content')) { if(!positions.length){el('positions-content').innerHTML='<p>Nenhuma posição encontrada nesta data.</p>';}else{const classes=[...new Set(positions.map(p=>p.class))].sort((a,b)=>categoryLabel(a).localeCompare(categoryLabel(b),'pt-BR'));el('positions-content').innerHTML=classes.map(cls=>{const items=positions.filter(p=>p.class===cls);const sum=items.reduce((n,p)=>n+Number(p.value_brl||0),0);return `<details class="asset-class-section"><summary class="asset-class-heading"><div class="class-heading-main"><span class="class-title category-${categoryKey(cls)}">${safe(categoryLabel(cls))}</span><span class="asset-count-label">${items.length} ${items.length===1?'ativo':'ativos'}</span></div><div class="class-heading-right"><strong>${money(sum)}</strong><i class="accordion-chevron" data-lucide="chevron-down" aria-hidden="true"></i></div></summary><div class="asset-list">${items.map(p=>`<article class="asset-row"><div class="asset-mark category-${categoryKey(p.class)}"><i data-lucide="${categoryIcon(p.class)}"></i></div><div class="asset-main"><strong>${safe(p.asset)}</strong><span>${safe(p.asset_id)} · ${(p.accounts||[]).map(a=>`${safe(a.institution)} / ${safe(a.account)}`).join(', ')}</span></div><div class="asset-value"><strong>${money(p.value_brl)}</strong><span>${(p.accounts||[]).map(a=>`${safe(a.currency)} ${safe(a.value_original)}`).join(' · ')}</span></div></article>`).join('')}</div></details>`}).join('');}} icons(); } catch(e) { error(e); } }
 const importPanel=el('import-section');
 const importForm=el('import-form');
 const preview=el('preview');
@@ -111,4 +300,4 @@ const savedTheme=localStorage.getItem('assessor-theme');
 if(savedTheme==='dark'||(!savedTheme&&matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.dataset.theme='dark';
 function updateThemeControl(){if(!themeButton)return;const dark=document.documentElement.dataset.theme==='dark';themeButton.setAttribute('aria-pressed',String(dark));themeButton.innerHTML=`<i data-lucide="${dark?'sun':'moon'}"></i><span>${dark?'Modo claro':'Modo noturno'}</span>`;icons();}
 updateThemeControl();
-themeButton?.addEventListener('click',()=>{const dark=document.documentElement.dataset.theme!=='dark';document.documentElement.dataset.theme=dark?'dark':'light';localStorage.setItem('assessor-theme',dark?'dark':'light');updateThemeControl();});
+themeButton?.addEventListener('click',()=>{const dark=document.documentElement.dataset.theme!=='dark';document.documentElement.dataset.theme=dark?'dark':'light';localStorage.setItem('assessor-theme',dark?'dark':'light');updateThemeControl();if(lastPortfolioData){const cls=(lastPortfolioData.groups||[]).filter(x=>x.dimension==='classe');renderAllocationChart(cls);renderInstitutionChart(lastPortfolioData);}if(lastHistoryPoints)renderHistoryChart(lastHistoryPoints);});
