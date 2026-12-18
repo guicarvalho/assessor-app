@@ -52,11 +52,11 @@ O assessor exibe o patrimônio e as posições de um investidor em telas locais 
 
 ## Acceptance Criteria
 
-- [ ] **AC-001:** Dado o modo desligado, quando qualquer tela de leitura é aberta, então os valores são exibidos como hoje, sem regressão visual ou de conteúdo.
-- [ ] **AC-002:** Dada a Visão geral aberta, quando o modo é ligado, então total, legenda por classe, gráficos (eixos e tooltips) e lista de posições passam a exibir o marcador, mantendo percentuais, quantidades e nomes.
-- [ ] **AC-003:** Dado o modo ligado na Visão geral, quando o investidor navega para a Carteira, então o modo continua ligado e os valores das posições aparecem como marcador.
-- [ ] **AC-004:** Dado o modo ligado, quando o app é recarregado ou o navegador é reaberto, então o modo permanece no estado escolhido.
-- [ ] **AC-005:** Dado o modo ligado, quando o investidor desliga o modo, então todos os valores originais são restaurados na tela atual sem recarregar a página.
-- [ ] **AC-006:** Dado um valor pendente por falta de conversão ou ausente, quando o modo está ligado, então a indicação atual continua visível em vez do marcador (por exemplo, `Pendente` para total/valor consolidado ausente e `Não informado` para valor original ausente).
-- [ ] **AC-007:** Dado o modo ligado, quando a prévia da importação é aberta, então os valores permanecem visíveis.
-- [ ] **AC-008:** Dado o uso em desktop e em 320 px, quando o modo é operado por teclado e por leitor de tela, então o controle funciona e informa seu estado, sem erros no console.
+- [X] **AC-001:** Dado o modo desligado, quando qualquer tela de leitura é aberta, então os valores são exibidos como hoje, sem regressão visual ou de conteúdo.
+- [X] **AC-002:** Dada a Visão geral aberta, quando o modo é ligado, então total, legenda por classe, gráficos (eixos e tooltips) e lista de posições passam a exibir o marcador, mantendo percentuais, quantidades e nomes.
+- [X] **AC-003:** Dado o modo ligado na Visão geral, quando o investidor navega para a Carteira, então o modo continua ligado e os valores das posições aparecem como marcador.
+- [X] **AC-004:** Dado o modo ligado, quando o app é recarregado ou o navegador é reaberto, então o modo permanece no estado escolhido.
+- [X] **AC-005:** Dado o modo ligado, quando o investidor desliga o modo, então todos os valores originais são restaurados na tela atual sem recarregar a página.
+- [X] **AC-006:** Dado um valor pendente por falta de conversão ou ausente, quando o modo está ligado, então a indicação atual continua visível em vez do marcador (por exemplo, `Pendente` para total/valor consolidado ausente e `Não informado` para valor original ausente).
+- [X] **AC-007:** Dado o modo ligado, quando a prévia da importação é aberta, então os valores permanecem visíveis.
+- [X] **AC-008:** Dado o uso em desktop e em 320 px, quando o modo é operado por teclado e por leitor de tela, então o controle funciona e informa seu estado, sem erros no console.
