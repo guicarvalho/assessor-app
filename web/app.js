@@ -4,6 +4,11 @@ const categoryLabel = value => ({'ações':'Ações','fiis':'FIIs','etfs':'ETFs'
 const categoryKey = value => ({'ações':'equities','fiis':'fiis','etfs':'etfs','etfs internacionais':'intl-etfs','cdbs':'cdbs','títulos públicos':'bonds','fundos':'funds','stocks':'stocks','reits':'reits','bonds':'us-bonds','outros':'other'}[String(value||'').trim().toLocaleLowerCase('pt-BR')] || 'other');
 const categoryIcon = value => ({equities:'chart-no-axes-combined',fiis:'building-2',etfs:'chart-no-axes-column-increasing','intl-etfs':'globe',cdbs:'badge-dollar-sign',bonds:'landmark',funds:'briefcase-business',stocks:'trending-up',reits:'building','us-bonds':'scroll-text',other:'shapes'}[categoryKey(value)]);
 const money = value => value == null ? 'Pendente' : Number(value).toLocaleString('pt-BR', {style:'currency',currency:'BRL'});
+const PRIVACY_KEY = 'assessor-privacy';
+const MASK = 'R$ ••••';
+let privacyOn = localStorage.getItem(PRIVACY_KEY) === '1';
+const displayMoney = value => { if (value == null) return money(value); return privacyOn ? MASK : money(value); };
+const displayOriginal = (currency, value) => { if (value == null || String(value).trim() === '') return `${safe(currency)} ${safe(value)}`; return privacyOn ? MASK : `${safe(currency)} ${safe(value)}`; };
 const csvCell = value => { const s = String(value ?? ''); return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 function downloadExtractedCSV(rows) {
   const cols = ['data_base','instituicao','conta','ativo_id','ativo','classe','moeda','valor_mercado','emissor','pais','quantidade','preco_medio'];
@@ -41,7 +46,7 @@ async function dates() {
 }
 function error(e) { const target=(importPanel&&!importPanel.hidden&&el('import-message'))||el('message'); if(target) target.innerHTML = `<p class="alert" role="alert">${safe(e.message)}</p>`; }
 const chartInstances={allocation:null,history:null,institution:null};
-let lastHistoryPoints=null,lastPortfolioData=null;
+let lastHistoryPoints=null,lastPortfolioData=null,lastPortfolioView=null;
 function destroyChart(key){if(chartInstances[key]){chartInstances[key].destroy();chartInstances[key]=null;}}
 function chartTheme(){
   const dark=document.documentElement.dataset.theme==='dark';
@@ -81,7 +86,7 @@ function renderAllocationChart(classes){
   if(!valid.length){bar.innerHTML='';return;}
   if(!window.Chart){
     const total=valid.reduce((n,x)=>n+Number(x.value_brl||0),0);
-    bar.innerHTML=valid.map(x=>`<span style="width:${total?Number(x.value_brl)/total*100:0}%;background:${categoryColor(x.label)}" title="${safe(categoryLabel(x.label))}: ${money(x.value_brl)}"></span>`).join('');
+    bar.innerHTML=valid.map(x=>`<span style="width:${total?Number(x.value_brl)/total*100:0}%;background:${categoryColor(x.label)}" title="${safe(categoryLabel(x.label))}: ${displayMoney(x.value_brl)}"></span>`).join('');
     return;
   }
   bar.innerHTML='<div class="chart-canvas-wrap allocation-canvas-wrap"><canvas></canvas></div>';
@@ -114,7 +119,7 @@ function renderAllocationChart(classes){
           ...baseTooltip(theme),
           callbacks:{
             title:()=>'Distribuição por classe',
-            label:ctx=>` ${ctx.dataset.label}: ${money(ctx.raw)}${ctx.dataset.percent!=null?` (${ctx.dataset.percent}%)`:''}`
+            label:ctx=>` ${ctx.dataset.label}: ${displayMoney(ctx.raw)}${ctx.dataset.percent!=null?` (${ctx.dataset.percent}%)`:''}`
           }
         }
       },
@@ -134,7 +139,7 @@ function renderInstitutionChart(data) {
   if(!groups.length){target.innerHTML='<p class="chart-empty">Não há valores convertidos por instituição nesta data.</p>';return;}
   if(!window.Chart){
     const max=Math.max(...groups.map(x=>Number(x.value_brl)||0),0);
-    target.innerHTML=`${data.complete?'':'<p class="chart-note">Subtotal convertido; a carteira está parcial.</p>'}<ul class="institution-list">${groups.map(x=>`<li><span class="institution-name">${safe(x.label)}</span><span class="institution-track" aria-hidden="true"><i style="width:${max?Number(x.value_brl)/max*100:0}%"></i></span><span class="institution-amount"><strong>${money(x.value_brl)}</strong>${x.percent==null?'':`<small>${safe(x.percent)}%</small>`}</span></li>`).join('')}</ul>`;
+    target.innerHTML=`${data.complete?'':'<p class="chart-note">Subtotal convertido; a carteira está parcial.</p>'}<ul class="institution-list">${groups.map(x=>`<li><span class="institution-name">${safe(x.label)}</span><span class="institution-track" aria-hidden="true"><i style="width:${max?Number(x.value_brl)/max*100:0}%"></i></span><span class="institution-amount"><strong>${displayMoney(x.value_brl)}</strong>${x.percent==null?'':`<small>${safe(x.percent)}%</small>`}</span></li>`).join('')}</ul>`;
     return;
   }
   const h=Math.max(170,groups.length*44+32);
@@ -169,7 +174,7 @@ function renderInstitutionChart(data) {
           callbacks:{
             label:ctx=>{
               const g=groups[ctx.dataIndex];
-              return `${money(ctx.raw)}${g?.percent!=null?` (${g.percent}%)`:''}`;
+              return `${displayMoney(ctx.raw)}${g?.percent!=null?` (${g.percent}%)`:''}`;
             }
           }
         }
@@ -178,7 +183,7 @@ function renderInstitutionChart(data) {
         x:{
           grid:{color:theme.grid},
           border:{display:false},
-          ticks:{color:theme.text,font:{size:11},callback:v=>compact.format(v)}
+          ticks:{color:theme.text,font:{size:11},callback:v=>privacyOn?MASK:compact.format(v)}
         },
         y:{
           grid:{display:false},
@@ -253,7 +258,7 @@ function renderHistoryChart(points) {
           ...baseTooltip(theme),
           displayColors:false,
           callbacks:{
-            label:ctx=>ctx.raw==null?'Conversão incompleta':money(ctx.raw)
+            label:ctx=>ctx.raw==null?'Conversão incompleta':displayMoney(ctx.raw)
           }
         }
       },
@@ -266,13 +271,64 @@ function renderHistoryChart(points) {
         y:{
           grid:{color:theme.grid},
           border:{display:false},
-          ticks:{color:theme.text,font:{size:11},callback:v=>compact.format(v)}
+          ticks:{color:theme.text,font:{size:11},callback:v=>privacyOn?MASK:compact.format(v)}
         }
       }
     }
   });
 }
-async function portfolio() { if(!el('summary') && !el('positions-content')) return; try { if(el('message')) el('message').textContent = '';  const date = el('date').value; const r = await request('/api/portfolio' + (date ? `?date=${encodeURIComponent(date)}` : '')); if (r.status === 'not_found' || !r.data) { const empty = date ? 'Não há carteira registrada nesta data.' : 'Nenhuma carteira confirmada. Importe um arquivo para começar.'; if(el('summary')) el('summary').innerHTML = `<p>${empty}</p>`; if(el('groups')) el('groups').innerHTML = ''; if(el('allocation-bar')) { el('allocation-bar').innerHTML = ''; el('allocation-bar').setAttribute('aria-label',empty); } for(const id of ['asset-count','institution-count','coverage']) if(el(id)) el(id).textContent = '—'; if(el('positions-content')) el('positions-content').innerHTML = `<p>${date ? empty : 'Não há posições registradas nesta data.'}</p>`; renderInstitutionChart(null); return; } const d = r.data; renderInstitutionChart(d); if(el('summary')) el('summary').innerHTML = `<strong>${money(d.complete ? d.total_brl : d.known_subtotal_brl)}</strong><p class="summary-meta">${new Date(r.data_base+'T00:00:00').toLocaleDateString('pt-BR')} · ${(d.positions||[]).length} ${(d.positions||[]).length===1?'ativo':'ativos'}</p>` + (r.warnings || []).map(w => `<p class="summary-note">${safe(w.message || w)}</p>`).join(''); const groups = d.groups || []; if(el('groups')) { const classes=groups.filter(x=>x.dimension==='classe'); const total=classes.reduce((n,x)=>n+Number(x.value_brl||0),0); const bar=el('allocation-bar'); if(bar) { renderAllocationChart(classes); bar.setAttribute('aria-label',classes.map(x=>`${categoryLabel(x.label)}: ${x.percent??'—'}%`).join(', ')); } el('groups').innerHTML=classes.map((x,i)=>`<div class="legend-item" style="--swatch:${categoryColor(x.label)}"><span>${safe(categoryLabel(x.label))}</span><b>${x.percent==null?'—':safe(x.percent)+'%'}</b><strong>${money(x.value_brl)}</strong></div>`).join(''); const count=el('asset-count'); if(count) count.textContent=(d.positions||[]).length; const inst=el('institution-count'); if(inst) inst.textContent=new Set((d.positions||[]).flatMap(p=>(p.accounts||[]).map(a=>a.institution))).size; const cov=el('coverage'); if(cov) cov.textContent=d.complete?'Completa':'Parcial'; } const positions = d.positions || []; if(el('positions-content')) { if(!positions.length){el('positions-content').innerHTML='<p>Nenhuma posição encontrada nesta data.</p>';}else{const classes=[...new Set(positions.map(p=>p.class))].sort((a,b)=>categoryLabel(a).localeCompare(categoryLabel(b),'pt-BR'));el('positions-content').innerHTML=classes.map(cls=>{const items=positions.filter(p=>p.class===cls);const sum=items.reduce((n,p)=>n+Number(p.value_brl||0),0);return `<details class="asset-class-section"><summary class="asset-class-heading"><div class="class-heading-main"><span class="class-title category-${categoryKey(cls)}">${safe(categoryLabel(cls))}</span><span class="asset-count-label">${items.length} ${items.length===1?'ativo':'ativos'}</span></div><div class="class-heading-right"><strong>${money(sum)}</strong><i class="accordion-chevron" data-lucide="chevron-down" aria-hidden="true"></i></div></summary><div class="asset-list">${items.map(p=>`<article class="asset-row"><div class="asset-mark category-${categoryKey(p.class)}"><i data-lucide="${categoryIcon(p.class)}"></i></div><div class="asset-main"><strong>${safe(p.asset)}</strong><span>${safe(p.asset_id)} · ${(p.accounts||[]).map(a=>`${safe(a.institution)} / ${safe(a.account)}`).join(', ')}</span></div><div class="asset-value"><strong>${money(p.value_brl)}</strong><span>${(p.accounts||[]).map(a=>`${safe(a.currency)} ${safe(a.value_original)}`).join(' · ')}</span></div></article>`).join('')}</div></details>`}).join('');}} icons(); } catch(e) { error(e); } }
+function renderPortfolioView({data:d,data_base,warnings}) {
+  renderInstitutionChart(d);
+  if(el('summary')) el('summary').innerHTML = `<strong>${displayMoney(d.complete ? d.total_brl : d.known_subtotal_brl)}</strong><p class="summary-meta">${new Date(data_base+'T00:00:00').toLocaleDateString('pt-BR')} · ${(d.positions||[]).length} ${(d.positions||[]).length===1?'ativo':'ativos'}</p>` + (warnings || []).map(w => `<p class="summary-note">${safe(w.message || w)}</p>`).join('');
+  const groups = d.groups || [];
+  if(el('groups')) {
+    const classes=groups.filter(x=>x.dimension==='classe');
+    const bar=el('allocation-bar');
+    if(bar) {
+      renderAllocationChart(classes);
+      bar.setAttribute('aria-label',classes.map(x=>`${categoryLabel(x.label)}: ${x.percent??'—'}%`).join(', '));
+    }
+    el('groups').innerHTML=classes.map((x,i)=>`<div class="legend-item" style="--swatch:${categoryColor(x.label)}"><span>${safe(categoryLabel(x.label))}</span><b>${x.percent==null?'—':safe(x.percent)+'%'}</b><strong>${displayMoney(x.value_brl)}</strong></div>`).join('');
+    const count=el('asset-count'); if(count) count.textContent=(d.positions||[]).length;
+    const inst=el('institution-count'); if(inst) inst.textContent=new Set((d.positions||[]).flatMap(p=>(p.accounts||[]).map(a=>a.institution))).size;
+    const cov=el('coverage'); if(cov) cov.textContent=d.complete?'Completa':'Parcial';
+  }
+  const positions = d.positions || [];
+  if(el('positions-content')) {
+    if(!positions.length){el('positions-content').innerHTML='<p>Nenhuma posição encontrada nesta data.</p>';}
+    else {
+      const classes=[...new Set(positions.map(p=>p.class))].sort((a,b)=>categoryLabel(a).localeCompare(categoryLabel(b),'pt-BR'));
+      el('positions-content').innerHTML=classes.map(cls=>{
+        const items=positions.filter(p=>p.class===cls);
+        const sum=items.reduce((n,p)=>n+Number(p.value_brl||0),0);
+        return `<details class="asset-class-section"><summary class="asset-class-heading"><div class="class-heading-main"><span class="class-title category-${categoryKey(cls)}">${safe(categoryLabel(cls))}</span><span class="asset-count-label">${items.length} ${items.length===1?'ativo':'ativos'}</span></div><div class="class-heading-right"><strong>${displayMoney(sum)}</strong><i class="accordion-chevron" data-lucide="chevron-down" aria-hidden="true"></i></div></summary><div class="asset-list">${items.map(p=>`<article class="asset-row"><div class="asset-mark category-${categoryKey(p.class)}"><i data-lucide="${categoryIcon(p.class)}"></i></div><div class="asset-main"><strong>${safe(p.asset)}</strong><span>${safe(p.asset_id)} · ${(p.accounts||[]).map(a=>`${safe(a.institution)} / ${safe(a.account)}`).join(', ')}</span></div><div class="asset-value"><strong>${displayMoney(p.value_brl)}</strong><span>${(p.accounts||[]).map(a=>displayOriginal(a.currency,a.value_original)).join(' · ')}</span></div></article>`).join('')}</div></details>`;
+      }).join('');
+    }
+  }
+  icons();
+}
+async function portfolio() {
+  if(!el('summary') && !el('positions-content')) return;
+  try {
+    if(el('message')) el('message').textContent = '';
+    const date = el('date').value;
+    const r = await request('/api/portfolio' + (date ? `?date=${encodeURIComponent(date)}` : ''));
+    if (r.status === 'not_found' || !r.data) {
+      lastPortfolioView = null;
+      const empty = date ? 'Não há carteira registrada nesta data.' : 'Nenhuma carteira confirmada. Importe um arquivo para começar.';
+      if(el('summary')) el('summary').innerHTML = `<p>${empty}</p>`;
+      if(el('groups')) el('groups').innerHTML = '';
+      if(el('allocation-bar')) { el('allocation-bar').innerHTML = ''; el('allocation-bar').setAttribute('aria-label',empty); }
+      for(const id of ['asset-count','institution-count','coverage']) if(el(id)) el(id).textContent = '—';
+      if(el('positions-content')) el('positions-content').innerHTML = `<p>${date ? empty : 'Não há posições registradas nesta data.'}</p>`;
+      renderInstitutionChart(null);
+      return;
+    }
+    const d = r.data;
+    lastPortfolioView = {data:d, data_base:r.data_base, warnings:r.warnings};
+    renderPortfolioView(lastPortfolioView);
+  } catch(e) { error(e); }
+}
 const importPanel=el('import-section');
 const importForm=el('import-form');
 const preview=el('preview');
@@ -312,4 +368,20 @@ function updateThemeControl(){const dark=document.documentElement.dataset.theme=
 applyTheme(systemDarkQuery.matches);
 systemDarkQuery.addEventListener?.('change',e=>applyTheme(e.matches));
 themeButton?.addEventListener('click',()=>applyTheme(document.documentElement.dataset.theme!=='dark'));
+const privacyButton=el('privacy-toggle');
+function updatePrivacyControl(){
+  if(!privacyButton)return;
+  privacyButton.setAttribute('aria-pressed',String(privacyOn));
+  privacyButton.setAttribute('aria-label','Modo privacidade');
+  privacyButton.innerHTML=`<i data-lucide="${privacyOn?'eye-off':'eye'}"></i><span>${privacyOn?'Privacidade ativa':'Modo privacidade'}</span>`;
+  icons();
+}
+privacyButton?.addEventListener('click',()=>{
+  privacyOn=!privacyOn;
+  if(privacyOn)localStorage.setItem(PRIVACY_KEY,'1');else localStorage.removeItem(PRIVACY_KEY);
+  updatePrivacyControl();
+  if(lastPortfolioView)renderPortfolioView(lastPortfolioView);
+  if(lastHistoryPoints)renderHistoryChart(lastHistoryPoints);
+});
+updatePrivacyControl();
 if('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(()=>{});
