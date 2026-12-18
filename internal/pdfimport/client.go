@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"strings"
@@ -23,7 +24,10 @@ var (
 	ErrUnreadablePDF = errors.New("PDF ilegível ou sem posições identificáveis")
 )
 
-const defaultTimeout = 60 * time.Second
+const (
+	defaultTimeout   = 60 * time.Second
+	maxResponseBytes = 10 << 20
+)
 
 const systemPrompt = `Você é um extrator de posições de carteiras de investimentos em PDF.
 Extraia todas as posições identificáveis e responda exclusivamente com um objeto JSON no formato:
@@ -163,35 +167,44 @@ func (c Client) Extract(ctx context.Context, filename string, pdfData []byte) ([
 	req.Header.Set("Authorization", "Bearer "+c.APIKey)
 	req.Header.Set("Content-Type", "application/json")
 
+	log.Printf("pdfimport: POST %s model=%s filename=%q bytes=%d", endpoint, c.Model, filename, len(pdfData))
 	resp, err := httpClient.Do(req)
 	if err != nil {
+		log.Printf("pdfimport: request error endpoint=%s err=%v", endpoint, err)
 		return nil, fmt.Errorf("%w: %v", ErrUpstream, err)
 	}
 	defer resp.Body.Close()
 
-	respBytes, err := io.ReadAll(resp.Body)
+	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 	if err != nil {
+		log.Printf("pdfimport: read body error endpoint=%s err=%v", endpoint, err)
 		return nil, fmt.Errorf("%w: %v", ErrUpstream, err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		log.Printf("pdfimport: upstream status=%d endpoint=%s body=%s", resp.StatusCode, endpoint, truncateForLog(respBytes, 512))
 		return nil, fmt.Errorf("%w: status HTTP %d", ErrUpstream, resp.StatusCode)
 	}
 
 	var chatResp chatResponse
 	if err := json.Unmarshal(respBytes, &chatResp); err != nil {
+		log.Printf("pdfimport: invalid chat json endpoint=%s err=%v body=%s", endpoint, err, truncateForLog(respBytes, 512))
 		return nil, fmt.Errorf("%w: resposta JSON inválida: %v", ErrUpstream, err)
 	}
 	if len(chatResp.Choices) == 0 {
+		log.Printf("pdfimport: empty choices endpoint=%s", endpoint)
 		return nil, fmt.Errorf("%w: resposta sem choices", ErrUpstream)
 	}
 
 	var extracted extractedPayload
 	if err := json.Unmarshal([]byte(chatResp.Choices[0].Message.Content), &extracted); err != nil {
+		log.Printf("pdfimport: invalid content json endpoint=%s err=%v content=%s", endpoint, err, truncateForLog([]byte(chatResp.Choices[0].Message.Content), 512))
 		return nil, fmt.Errorf("%w: conteúdo JSON inválido: %v", ErrUpstream, err)
 	}
 	if len(extracted.Positions) == 0 {
+		log.Printf("pdfimport: empty positions endpoint=%s filename=%q", endpoint, filename)
 		return nil, ErrUnreadablePDF
 	}
+	log.Printf("pdfimport: extracted positions=%d endpoint=%s filename=%q", len(extracted.Positions), endpoint, filename)
 
 	rows := make([][]string, 0, len(extracted.Positions)+1)
 	rows = append(rows, []string{
@@ -224,4 +237,12 @@ func resolveCompletionsEndpoint(baseURL string) string {
 		return base + "/chat/completions"
 	}
 	return base + "/v1/chat/completions"
+}
+
+func truncateForLog(b []byte, limit int) string {
+	s := strings.TrimSpace(string(b))
+	if len(s) <= limit {
+		return s
+	}
+	return s[:limit] + "..."
 }

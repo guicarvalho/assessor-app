@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math/big"
 	"net/http"
 	"path/filepath"
@@ -105,11 +106,13 @@ func (s *imports) upload(w http.ResponseWriter, r *http.Request) {
 		}
 		rows, err = s.extractPDF(r.Context(), header.Filename, pdfData)
 		if err != nil {
+			log.Printf("import: pdf extraction failed filename=%q status=%d err=%v", header.Filename, pdfErrorStatus(err), err)
 			jsonReply(w, pdfErrorStatus(err), map[string]any{"error": err.Error()})
 			return
 		}
 		original := previewRows(rows)
 		if err := csvimport.ValidateRows(rows); err != nil {
+			log.Printf("import: pdf validation failed filename=%q err=%v", header.Filename, err)
 			jsonReply(w, http.StatusOK, map[string]any{
 				"token":       "",
 				"rows":        original,
