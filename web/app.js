@@ -20,7 +20,25 @@ function downloadExtractedCSV(rows) {
 const categoryColor = value => getComputedStyle(document.documentElement).getPropertyValue(`--category-chart-${categoryKey(value)}`).trim() || '#68756d';
 async function request(url, options) { const r = await fetch(url, options); const text = await r.text(); let d = {}; try { d = text ? JSON.parse(text) : {}; } catch { if (!r.ok) throw new Error(text || 'Não foi possível concluir a operação.'); throw new Error('Resposta inválida do servidor.'); } if (!r.ok) throw new Error(d.error || d.message || 'Não foi possível concluir a operação.'); return d; }
 function icons() { if (window.lucide) lucide.createIcons(); }
-async function dates() { const select=el('date'); if(!select || select.tagName!=='SELECT') return; const d=await request('/api/dates'); const list=Array.isArray(d)?d:d.dates||[]; select.innerHTML='<option value="">Mais recente</option>'+list.map(x=>`<option value="${safe(x)}">${safe(x)}</option>`).join(''); }
+async function dates() {
+  const select=el('date');
+  if(!select || select.tagName!=='SELECT') return;
+  const current=select.value;
+  const d=await request('/api/dates');
+  const list=Array.isArray(d)?d:d.dates||[];
+  const seenMonths=new Set();
+  const options=[];
+  for(const x of list){
+    const ym=String(x).slice(0,7);
+    if(seenMonths.has(ym)) continue;
+    seenMonths.add(ym);
+    const [year,month]=ym.split('-');
+    const label=year&&month?`${month}/${year}`:x;
+    options.push(`<option value="${safe(x)}">${safe(label)}</option>`);
+  }
+  select.innerHTML='<option value="">Mais recente</option>'+options.join('');
+  if(current && [...select.options].some(o=>o.value===current)) select.value=current;
+}
 function error(e) { const target=(importPanel&&!importPanel.hidden&&el('import-message'))||el('message'); if(target) target.innerHTML = `<p class="alert" role="alert">${safe(e.message)}</p>`; }
 function renderInstitutionChart(data) {
   const target=el('institution-chart');
