@@ -23,3 +23,96 @@ func TestValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateRows(t *testing.T) {
+	baseHeader := []string{"data_base", "instituicao", "conta", "ativo_id", "ativo", "classe", "moeda", "valor_mercado"}
+	fullHeader := append(append([]string{}, baseHeader...), "emissor", "pais", "quantidade", "preco_medio")
+
+	makeRow := func(overrides map[string]string) []string {
+		vals := map[string]string{
+			"data_base":     "2020-01-01",
+			"instituicao":   "BTG",
+			"conta":         "principal",
+			"ativo_id":      "ABC",
+			"ativo":         "Ativo",
+			"classe":        "ações",
+			"moeda":         "BRL",
+			"valor_mercado": "300,00",
+		}
+		for k, v := range overrides {
+			vals[k] = v
+		}
+		row := make([]string, len(baseHeader))
+		for i, col := range baseHeader {
+			row[i] = vals[col]
+		}
+		return row
+	}
+
+	t.Run("valido com opcionais", func(t *testing.T) {
+		rows := [][]string{
+			fullHeader,
+			{"2020-01-01", "BTG", "principal", "ABC", "Ativo", "ações", "BRL", "300,00", "Emissor X", "BR", "10", "30,00"},
+		}
+		if err := ValidateRows(rows); err != nil {
+			t.Fatalf("erro inesperado: %v", err)
+		}
+	})
+
+	t.Run("normaliza classe in-place", func(t *testing.T) {
+		rows := [][]string{
+			baseHeader,
+			makeRow(map[string]string{"classe": "  fiis  "}),
+		}
+		if err := ValidateRows(rows); err != nil {
+			t.Fatalf("erro inesperado: %v", err)
+		}
+		if got := rows[1][5]; got != "FIIs" {
+			t.Fatalf("classe normalizada = %q, esperado %q", got, "FIIs")
+		}
+	})
+
+	for _, col := range baseHeader {
+		t.Run("campo obrigatorio vazio: "+col, func(t *testing.T) {
+			rows := [][]string{
+				baseHeader,
+				makeRow(map[string]string{col: "   "}),
+			}
+			if err := ValidateRows(rows); err == nil {
+				t.Fatalf("esperado erro para campo obrigatório %s vazio", col)
+			}
+		})
+	}
+
+	cases := []struct {
+		name  string
+		rows  [][]string
+		valid bool
+	}{
+		{"vazio", nil, false},
+		{"apenas cabecalho", [][]string{baseHeader}, false},
+		{"coluna ausente", [][]string{{"data_base", "instituicao"}, {"2020-01-01", "BTG"}}, false},
+		{"coluna duplicada", [][]string{{"data_base", "data_base", "instituicao", "conta", "ativo_id", "ativo", "classe", "moeda", "valor_mercado"}, {"2020-01-01", "2020-01-01", "BTG", "principal", "ABC", "Ativo", "ações", "BRL", "300,00"}}, false},
+		{"utf8 invalido cabecalho", [][]string{{"data_base", "\xff", "conta", "ativo_id", "ativo", "classe", "moeda", "valor_mercado"}, makeRow(nil)}, false},
+		{"utf8 invalido linha", [][]string{baseHeader, makeRow(map[string]string{"ativo": "\xff"})}, false},
+		{"data formato invalido", [][]string{baseHeader, makeRow(map[string]string{"data_base": "01/01/2020"})}, false},
+		{"data futura", [][]string{baseHeader, makeRow(map[string]string{"data_base": "9999-01-01"})}, false},
+		{"datas mistas", [][]string{baseHeader, makeRow(nil), makeRow(map[string]string{"data_base": "2020-01-02", "conta": "outra"})}, false},
+		{"moeda invalida", [][]string{baseHeader, makeRow(map[string]string{"moeda": "br"})}, false},
+		{"classe invalida", [][]string{baseHeader, makeRow(map[string]string{"classe": "cripto"})}, false},
+		{"valor_mercado invalido", [][]string{baseHeader, makeRow(map[string]string{"valor_mercado": "300.00"})}, false},
+		{"quantidade invalida", [][]string{fullHeader, {"2020-01-01", "BTG", "principal", "ABC", "Ativo", "ações", "BRL", "300,00", "", "", "-5", ""}}, false},
+		{"preco_medio invalido", [][]string{fullHeader, {"2020-01-01", "BTG", "principal", "ABC", "Ativo", "ações", "BRL", "300,00", "", "", "", "abc"}}, false},
+		{"duplicado com espacos", [][]string{baseHeader, makeRow(nil), makeRow(map[string]string{"instituicao": " BTG "})}, false},
+		{"classe conflitante", [][]string{baseHeader, makeRow(nil), makeRow(map[string]string{"conta": "outra", "classe": "etfs"})}, false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ValidateRows(tc.rows)
+			if (err == nil) != tc.valid {
+				t.Fatalf("ValidateRows() erro = %v, esperado valid=%v", err, tc.valid)
+			}
+		})
+	}
+}
