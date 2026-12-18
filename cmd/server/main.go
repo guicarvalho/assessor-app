@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 
+	"assessor/internal/pdfimport"
 	"assessor/internal/portfolio"
 	"assessor/internal/store"
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -26,7 +27,8 @@ func main() {
 	mux.HandleFunc("GET /import", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/positions#import-section", http.StatusPermanentRedirect)
 	})
-	imports := &imports{db: db, pending: map[string]preview{}}
+	pdfClient := pdfimport.NewClientFromEnv()
+	imports := &imports{db: db, pending: map[string]preview{}, extractPDF: pdfClient.Extract}
 	mux.HandleFunc("POST /api/import", imports.upload)
 	mux.HandleFunc("POST /api/import/{token}/confirm", imports.action)
 	mux.HandleFunc("DELETE /api/import/{token}", imports.action)
