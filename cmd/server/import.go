@@ -269,13 +269,20 @@ func (s *imports) action(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Replace bool `json:"replace"`
+		Replace bool   `json:"replace"`
+		Mode    string `json:"mode"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		jsonReply(w, 400, map[string]string{"error": "Confirmação inválida"})
 		return
 	}
-	if err := store.Confirm(r.Context(), s.db, p.date, p.hash, p.version, req.Replace, p.positions, p.rates); err != nil {
+	var err error
+	if req.Mode == "append" {
+		err = store.Append(r.Context(), s.db, p.date, p.hash, p.version, p.positions, p.rates)
+	} else {
+		err = store.Confirm(r.Context(), s.db, p.date, p.hash, p.version, req.Replace || req.Mode == "replace", p.positions, p.rates)
+	}
+	if err != nil {
 		jsonReply(w, 409, map[string]string{"error": fmt.Sprint(err)})
 		return
 	}

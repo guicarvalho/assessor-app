@@ -20,6 +20,15 @@ type Rate struct {
 
 // Confirm publica uma revisão integral sob bloqueio transacional por data.
 func Confirm(ctx context.Context, db *sql.DB, date, hash string, expectedVersion int64, replace bool, positions []Position, rates []Rate) (err error) {
+	return savePortfolio(ctx, db, date, hash, expectedVersion, replace, false, positions, rates)
+}
+
+// Append adiciona ou atualiza posições e taxas em uma data existente sem remover outros bancos/contas.
+func Append(ctx context.Context, db *sql.DB, date, hash string, expectedVersion int64, positions []Position, rates []Rate) (err error) {
+	return savePortfolio(ctx, db, date, hash, expectedVersion, false, true, positions, rates)
+}
+
+func savePortfolio(ctx context.Context, db *sql.DB, date, hash string, expectedVersion int64, replace, appendMode bool, positions []Position, rates []Rate) (err error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -37,28 +46,47 @@ func Confirm(ctx context.Context, db *sql.DB, date, hash string, expectedVersion
 	if version != expectedVersion {
 		return ErrConflict
 	}
-	if version > 0 && oldHash == hash {
+	if !appendMode && version > 0 && oldHash == hash {
 		return tx.Commit()
 	}
-	if version > 0 && !replace {
+	if !appendMode && version > 0 && !replace {
 		return ErrReplacement
 	}
-	if version > 0 {
-		if _, err = tx.ExecContext(ctx, `DELETE FROM portfolio_snapshots WHERE data_base=$1`, date); err != nil {
+	if appendMode && version > 0 {
+		if _, err = tx.ExecContext(ctx, `UPDATE portfolio_snapshots SET content_hash=$2, version=version+1 WHERE data_base=$1`, date, hash); err != nil {
+			return err
+		}
+	} else {
+		if version > 0 {
+			if _, err = tx.ExecContext(ctx, `DELETE FROM portfolio_snapshots WHERE data_base=$1`, date); err != nil {
+				return err
+			}
+		}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO portfolio_snapshots (data_base, content_hash, version) VALUES ($1,$2,$3)`, date, hash, version+1); err != nil {
 			return err
 		}
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO portfolio_snapshots (data_base, content_hash, version) VALUES ($1,$2,$3)`, date, hash, version+1); err != nil {
-		return err
-	}
 	for _, p := range positions {
-		_, err = tx.ExecContext(ctx, `INSERT INTO portfolio_positions (data_base,institution,account,asset_id,asset,class,currency,market_value,issuer,country,quantity,average_price) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, date, p.Institution, p.Account, p.AssetID, p.Asset, p.Class, p.Currency, p.MarketValue, p.Issuer, p.Country, p.Quantity, p.AveragePrice)
+		_, err = tx.ExecContext(ctx, `INSERT INTO portfolio_positions (data_base,institution,account,asset_id,asset,class,currency,market_value,issuer,country,quantity,average_price) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+			ON CONFLICT (data_base, institution, account, asset_id) DO UPDATE SET
+				asset = EXCLUDED.asset,
+				class = EXCLUDED.class,
+				currency = EXCLUDED.currency,
+				market_value = EXCLUDED.market_value,
+				issuer = EXCLUDED.issuer,
+				country = EXCLUDED.country,
+				quantity = EXCLUDED.quantity,
+				average_price = EXCLUDED.average_price`, date, p.Institution, p.Account, p.AssetID, p.Asset, p.Class, p.Currency, p.MarketValue, p.Issuer, p.Country, p.Quantity, p.AveragePrice)
 		if err != nil {
 			return err
 		}
 	}
 	for _, r := range rates {
-		_, err = tx.ExecContext(ctx, `INSERT INTO historical_rates (data_base,currency,rate,source,effective_date) VALUES ($1,$2,$3,$4,$5)`, date, r.Currency, r.Value, r.Source, r.EffectiveDate)
+		_, err = tx.ExecContext(ctx, `INSERT INTO historical_rates (data_base,currency,rate,source,effective_date) VALUES ($1,$2,$3,$4,$5)
+			ON CONFLICT (data_base, currency) DO UPDATE SET
+				rate = EXCLUDED.rate,
+				source = EXCLUDED.source,
+				effective_date = EXCLUDED.effective_date`, date, r.Currency, r.Value, r.Source, r.EffectiveDate)
 		if err != nil {
 			return err
 		}

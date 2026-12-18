@@ -98,6 +98,33 @@ func TestIdempotenceAndReplacement(t *testing.T) {
 	}
 }
 
+func TestAppendPreservesOtherInstitutions(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL ausente")
+	}
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx, date := context.Background(), "2020-01-09"
+	hash1, hash2 := testHash(t), testHash(t)
+	defer db.ExecContext(ctx, `DELETE FROM portfolio_snapshots WHERE data_base=$1 AND content_hash IN ($2,$3)`, date, hash1, hash2)
+	btg := []Position{{Institution: "BTG", Account: "A", AssetID: "ITUB4", Asset: "Itaú", Class: "ações", Currency: "BRL", MarketValue: "100"}}
+	xp := []Position{{Institution: "XP", Account: "B", AssetID: "AAPL", Asset: "Apple", Class: "stocks", Currency: "USD", MarketValue: "200"}}
+	if err := Confirm(ctx, db, date, hash1, 0, false, btg, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := Append(ctx, db, date, hash2, 1, xp, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := Load(ctx, db, date)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("esperado 2 posições de bancos distintos, obtido %+v (err=%v)", got, err)
+	}
+}
+
 func testHash(t *testing.T) string {
 	t.Helper()
 	b := make([]byte, 16)
