@@ -24,7 +24,7 @@ services:
       EXPERIENTIALLABS_MODEL: ${EXPERIENTIALLABS_MODEL:-}
       EXPERIENTIALLABS_BASE_URL: ${EXPERIENTIALLABS_BASE_URL:-}
     ports:
-      - "127.0.0.1:${APP_PORT:-8080}:8080"
+      - "0.0.0.0:${APP_PORT:-8080}:8080"
     depends_on:
       db:
         condition: service_healthy
