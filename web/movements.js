@@ -88,12 +88,15 @@ async function request(url, options) {
 }
 
 function showMessage(text, isError = false) {
+  const importSection = el('mov-import-section');
+  const importMsg = el('mov-import-message');
   const statusNode = el('message-status');
   const alertNode = el('message-alert');
   clearMessage();
   if (isError) {
-    if (!alertNode) return;
-    alertNode.appendChild(makeEl('p', 'alert', text));
+    const target = (importSection && !importSection.hidden && importMsg) ? importMsg : alertNode;
+    if (!target) return;
+    target.appendChild(makeEl('p', 'alert', text));
   } else {
     if (!statusNode) return;
     const p = makeEl('p', 'toast-success');
@@ -103,15 +106,68 @@ function showMessage(text, isError = false) {
     icons();
     window.setTimeout(() => {
       if (statusNode.textContent.includes(text)) statusNode.textContent = '';
-    }, 5000);
+    }, 4500);
   }
 }
 
 function clearMessage() {
   const statusNode = el('message-status');
   const alertNode = el('message-alert');
+  const importMsg = el('mov-import-message');
   if (statusNode) statusNode.textContent = '';
   if (alertNode) alertNode.textContent = '';
+  if (importMsg) importMsg.textContent = '';
+}
+
+function setWizardStep(step) {
+  const s1 = document.querySelector('[data-mov-step-indicator="1"]');
+  const s2 = document.querySelector('[data-mov-step-indicator="2"]');
+  if (step === 2) {
+    s1?.classList.remove('current');
+    s1?.classList.add('complete');
+    s2?.classList.add('current');
+  } else {
+    s1?.classList.add('current');
+    s1?.classList.remove('complete');
+    s2?.classList.remove('current');
+  }
+}
+
+function showImportWizard() {
+  const view = el('movements-view');
+  const section = el('mov-import-section');
+  const stepOne = el('mov-wizard-step-1');
+  const loadingNode = el('mov-import-loading');
+  if (!section) return;
+  if (view) view.hidden = true;
+  section.hidden = false;
+  section.classList.remove('is-processing');
+  if (stepOne) stepOne.hidden = false;
+  if (loadingNode) loadingNode.hidden = true;
+  setWizardStep(1);
+  clearPreview();
+  clearMessage();
+  section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  el('mov-file')?.focus();
+}
+
+function closeImportWizard() {
+  const view = el('movements-view');
+  const section = el('mov-import-section');
+  const loadingNode = el('mov-import-loading');
+  if (!section) return;
+  if (pendingPreview?.token) {
+    const token = pendingPreview.token;
+    fetch(`/api/movements/import/${encodeURIComponent(token)}`, { method: 'DELETE' }).catch(() => {});
+  }
+  section.hidden = true;
+  section.classList.remove('is-processing');
+  if (view) view.hidden = false;
+  if (loadingNode) loadingNode.hidden = true;
+  setWizardStep(1);
+  clearPreview();
+  el('mov-import-form')?.reset();
+  clearMessage();
 }
 
 async function loadSession() {
@@ -126,8 +182,8 @@ async function loadSession() {
   const isOwner = currentUser.role === 'owner';
   const navUsers = el('nav-users');
   if (navUsers) navUsers.hidden = !isOwner;
-  const importSection = el('mov-import-section');
-  if (importSection) importSection.hidden = !isOwner;
+  const openImport = el('open-mov-import');
+  if (openImport) openImport.hidden = !isOwner;
 }
 
 function populateTickers(tickers) {
@@ -334,16 +390,21 @@ function renderPreview() {
   confirmBtn.id = 'mov-confirm-btn';
   confirmBtn.type = 'button';
   confirmBtn.disabled = newCount === 0 || isBusyImport;
-  confirmBtn.appendChild(makeIcon('check'));
-  confirmBtn.appendChild(document.createTextNode('Confirmar importação'));
+  if (isBusyImport) {
+    const spinner = makeEl('span', 'spinner small');
+    spinner.setAttribute('aria-hidden', 'true');
+    confirmBtn.appendChild(spinner);
+    confirmBtn.appendChild(document.createTextNode('Salvando…'));
+  } else {
+    confirmBtn.appendChild(makeIcon('check'));
+    confirmBtn.appendChild(document.createTextNode('Confirmar importação'));
+  }
   confirmBtn.addEventListener('click', confirmImport);
 
-  const cancelBtn = makeEl('button', 'secondary', '');
+  const cancelBtn = makeEl('button', 'secondary', 'Voltar');
   cancelBtn.id = 'mov-cancel-btn';
   cancelBtn.type = 'button';
   cancelBtn.disabled = isBusyImport;
-  cancelBtn.appendChild(makeIcon('x'));
-  cancelBtn.appendChild(document.createTextNode('Cancelar'));
   cancelBtn.addEventListener('click', cancelImport);
 
   actions.append(confirmBtn, cancelBtn);
@@ -364,16 +425,21 @@ async function confirmImport() {
       method: 'POST',
     });
     const inserted = Number(data.inserted || 0);
-    clearPreview();
-    el('mov-import-form')?.reset();
-    showMessage(inserted === 1 ? '1 movimentação importada com sucesso.' : `${inserted} movimentações importadas com sucesso.`);
+    pendingPreview = null;
+    closeImportWizard();
     await loadMovements();
+    showMessage(inserted === 1 ? '1 movimentação importada com sucesso.' : `${inserted} movimentações importadas com sucesso.`);
   } catch (e) {
-    if (e?.status === 404) clearPreview();
+    if (e?.status === 404) {
+      clearPreview();
+      const stepOne = el('mov-wizard-step-1');
+      if (stepOne) stepOne.hidden = false;
+      setWizardStep(1);
+    }
     showMessage(e.message, true);
   } finally {
     isBusyImport = false;
-    renderPreview();
+    if (pendingPreview) renderPreview();
   }
 }
 
@@ -389,15 +455,27 @@ async function cancelImport() {
     });
     clearPreview();
     el('mov-import-form')?.reset();
-    showMessage('Prévia de importação cancelada.');
+    const stepOne = el('mov-wizard-step-1');
+    if (stepOne) stepOne.hidden = false;
+    setWizardStep(1);
   } catch (e) {
     clearPreview();
+    const stepOne = el('mov-wizard-step-1');
+    if (stepOne) stepOne.hidden = false;
+    setWizardStep(1);
     showMessage(e.message, true);
   } finally {
     isBusyImport = false;
-    renderPreview();
+    if (pendingPreview) renderPreview();
   }
 }
+
+el('open-mov-import')?.addEventListener('click', (event) => {
+  event.preventDefault();
+  showImportWizard();
+});
+
+el('close-mov-import')?.addEventListener('click', closeImportWizard);
 
 el('mov-import-form')?.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -406,15 +484,23 @@ el('mov-import-form')?.addEventListener('submit', async (event) => {
   const fileInput = el('mov-file');
   const file = fileInput?.files?.[0];
   if (!file) {
-    showMessage('Selecione uma planilha .xlsx para revisar.', true);
+    showMessage('Selecione uma planilha .xlsx para continuar.', true);
+    return;
+  }
+  if (!/\.xlsx$/i.test(file.name || '')) {
+    showMessage('Formato inválido. Selecione um arquivo .xlsx.', true);
     return;
   }
 
+  const stepOne = el('mov-wizard-step-1');
   const loadingNode = el('mov-import-loading');
+  const section = el('mov-import-section');
   const uploadBtn = el('mov-upload-btn');
   isBusyImport = true;
   if (uploadBtn) uploadBtn.disabled = true;
+  if (stepOne) stepOne.hidden = true;
   if (loadingNode) loadingNode.hidden = false;
+  section?.classList.add('is-processing');
   clearPreview();
 
   try {
@@ -425,13 +511,16 @@ el('mov-import-form')?.addEventListener('submit', async (event) => {
       body: formData,
     });
     pendingPreview = data;
+    setWizardStep(2);
     renderPreview();
   } catch (e) {
+    if (stepOne) stepOne.hidden = false;
     showMessage(e.message, true);
   } finally {
     isBusyImport = false;
     if (uploadBtn) uploadBtn.disabled = false;
     if (loadingNode) loadingNode.hidden = true;
+    section?.classList.remove('is-processing');
   }
 });
 
