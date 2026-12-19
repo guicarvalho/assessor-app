@@ -3,6 +3,7 @@ package movements
 import (
 	"fmt"
 	"io"
+	"log"
 	"math/big"
 	"path/filepath"
 	"strings"
@@ -122,6 +123,7 @@ func ParseXLSX(filename string, r io.Reader) (ParseResult, error) {
 		},
 	}
 	seenHashes := make(map[string]struct{})
+	unsupportedByType := make(map[string]int)
 
 	for i := 1; i < len(rows); i++ {
 		row := rows[i]
@@ -142,10 +144,13 @@ func ParseXLSX(filename string, r io.Reader) (ParseResult, error) {
 
 		m, supported, err := BuildMovement(raw)
 		if err != nil {
+			log.Printf("movements: parse row failed filename=%q row=%d movement_type=%q product=%q err=%v",
+				filename, i+1, strings.TrimSpace(raw.MovementType), strings.TrimSpace(raw.Product), err)
 			return ParseResult{}, fmt.Errorf("linha %d inválida: %w", i+1, err)
 		}
 		if !supported {
 			result.Summary.UnsupportedCount++
+			unsupportedByType[strings.TrimSpace(raw.MovementType)]++
 			continue
 		}
 		if _, dup := seenHashes[m.NaturalKeyHash]; dup {
@@ -158,6 +163,10 @@ func ParseXLSX(filename string, r io.Reader) (ParseResult, error) {
 
 	result.Summary.NewCount = len(result.Movements)
 	result.Summary.TotalsByType = ComputeTotals(result.Movements)
+	if len(unsupportedByType) > 0 {
+		log.Printf("movements: unsupported rows ignored filename=%q total=%d breakdown=%v",
+			filename, result.Summary.UnsupportedCount, unsupportedByType)
+	}
 	return result, nil
 }
 

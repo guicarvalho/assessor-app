@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 )
@@ -194,10 +195,14 @@ func (s *SQLStore) InsertBatch(ctx context.Context, movements []Movement) (int, 
 			hash,
 		)
 		if err != nil {
+			log.Printf("movements: insert row failed date=%s ticker=%s event_type=%s err=%v",
+				m.MovementDate, m.Ticker, m.EventType, err)
 			return 0, err
 		}
 		affected, err := res.RowsAffected()
 		if err != nil {
+			log.Printf("movements: insert row failed date=%s ticker=%s event_type=%s err=%v",
+				m.MovementDate, m.Ticker, m.EventType, err)
 			return 0, err
 		}
 		inserted += int(affected)
