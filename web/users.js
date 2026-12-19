@@ -116,6 +116,7 @@ async function loadUsers() {
 el('create-user-form')?.addEventListener('submit', async (event) => {
   event.preventDefault();
   clearMessage();
+  const form = event.currentTarget;
   const name = el('new-name').value.trim();
   const email = el('new-email').value.trim();
   const password = el('new-password').value;
@@ -125,7 +126,7 @@ el('create-user-form')?.addEventListener('submit', async (event) => {
     return;
   }
 
-  const submitBtn = event.currentTarget.querySelector('button[type="submit"]');
+  const submitBtn = form.querySelector('button[type="submit"]');
   if (submitBtn) submitBtn.disabled = true;
   try {
     await request('/api/users', {
@@ -133,7 +134,7 @@ el('create-user-form')?.addEventListener('submit', async (event) => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, email, password, role }),
     });
-    event.currentTarget.reset();
+    form.reset();
     showMessage('Usuário cadastrado.');
     await loadUsers();
   } catch (e) {
