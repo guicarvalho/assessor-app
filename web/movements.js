@@ -511,6 +511,7 @@ el('mov-import-form')?.addEventListener('submit', async (event) => {
       body: formData,
     });
     pendingPreview = data;
+    isBusyImport = false;
     setWizardStep(2);
     renderPreview();
   } catch (e) {
