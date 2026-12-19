@@ -8,7 +8,23 @@ Instale Docker e Docker Compose e execute `docker compose up --build`. Acesse <h
 
 Se a porta 8080 estiver ocupada, use `APP_PORT=18080 docker compose up --build` e acesse <http://127.0.0.1:18080>.
 
-Os dados ficam no volume Docker `postgres_data`. Para parar, execute `docker compose down`; não inclua `-v` se quiser preservar os dados. Os scripts em `migrations/` são executados automaticamente apenas na criação inicial do volume PostgreSQL; alterações posteriores exigem migração aplicada ao banco existente.
+Os dados ficam no volume Docker `postgres_data`. Para parar, execute `docker compose down`; não inclua `-v` se quiser preservar os dados. Os scripts em `migrations/` são executados automaticamente apenas na criação inicial do volume PostgreSQL; em bancos existentes, aplique manualmente a migração de autenticação antes de subir a nova versão:
+
+```sh
+docker compose exec -T db psql -U assessor -d assessor < migrations/002_users_auth.sql
+```
+
+### Primeiro acesso (bootstrap do proprietário)
+
+A plataforma web exige autenticação por e-mail e senha (com perfis `owner` e `manager`). Configure no `.env` (baseado em `.env.example`) as variáveis de bootstrap do primeiro proprietário antes de iniciar o servidor com a tabela `users` vazia:
+
+- `BOOTSTRAP_OWNER_EMAIL`: e-mail do primeiro proprietário (obrigatório quando `users` está vazia).
+- `BOOTSTRAP_OWNER_PASSWORD`: senha inicial do primeiro proprietário (obrigatória quando `users` está vazia).
+- `BOOTSTRAP_OWNER_NAME`: nome exibido (opcional; padrão `Proprietário`).
+
+Se a tabela `users` já possuir registros, essas variáveis são ignoradas. Se estiver vazia e e-mail/senha não estiverem definidos, o servidor encerra com erro explícito.
+
+Após entrar em `/login` como proprietário, gerencie novos usuários em `/users`. O endpoint `/mcp` permanece somente leitura e sem autenticação nesta versão.
 
 ## Importação da carteira
 
@@ -40,6 +56,7 @@ Para executá-los, use exclusivamente um banco descartável vazio chamado `asses
 ```sh
 docker compose exec -T db createdb -U assessor assessor_test
 docker compose exec -T db psql -U assessor -d assessor_test < migrations/001_portfolio.sql
+docker compose exec -T db psql -U assessor -d assessor_test < migrations/002_users_auth.sql
 docker run --rm --network assessor_default -v "$PWD:/src" -w /src \
   -e TEST_DATABASE_URL='postgres://assessor:assessor@db:5432/assessor_test?sslmode=disable' \
   golang:1.27 go test ./... -count=1
