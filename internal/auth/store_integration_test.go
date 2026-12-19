@@ -31,7 +31,7 @@ func openAuthTestDB(t *testing.T) *sql.DB {
 	if err := db.QueryRowContext(ctx, `SELECT current_database()`).Scan(&name); err != nil || name != "assessor_test" {
 		t.Fatal("banco assessor_test isolado obrigatório")
 	}
-	if _, err := db.ExecContext(ctx, `TRUNCATE TABLE user_sessions, users`); err != nil {
+	if _, err := db.ExecContext(ctx, `TRUNCATE TABLE user_sessions, users CASCADE`); err != nil {
 		t.Fatalf("falha ao limpar tabelas de auth: %v", err)
 	}
 	return db
