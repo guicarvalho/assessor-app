@@ -24,7 +24,31 @@ function downloadExtractedCSV(rows) {
   URL.revokeObjectURL(url);
 }
 const categoryColor = value => getComputedStyle(document.documentElement).getPropertyValue(`--category-chart-${categoryKey(value)}`).trim() || '#68756d';
-async function request(url, options) { const r = await fetch(url, options); const text = await r.text(); let d = {}; try { d = text ? JSON.parse(text) : {}; } catch { if (!r.ok) throw new Error(text || 'Não foi possível concluir a operação.'); throw new Error('Resposta inválida do servidor.'); } if (!r.ok) throw new Error(d.error || d.message || 'Não foi possível concluir a operação.'); return d; }
+async function request(url, options) { const r = await fetch(url, options); if (r.status === 401) { window.location.href = '/login'; throw new Error('Sessão expirada.'); } const text = await r.text(); let d = {}; try { d = text ? JSON.parse(text) : {}; } catch { if (!r.ok) throw new Error(text || 'Não foi possível concluir a operação.'); throw new Error('Resposta inválida do servidor.'); } if (!r.ok) throw new Error(d.error || d.message || 'Não foi possível concluir a operação.'); return d; }
+let currentUser = null;
+const roleLabel = role => role === 'owner' ? 'Proprietário' : 'Gestor';
+async function loadSession() {
+  try {
+    const d = await request('/api/auth/me');
+    currentUser = d.user || null;
+    if (!currentUser) return;
+    const roleNode = el('user-role');
+    if (roleNode) {
+      roleNode.textContent = roleLabel(currentUser.role);
+      roleNode.title = `${currentUser.name} (${currentUser.email})`;
+    }
+    const isOwner = currentUser.role === 'owner';
+    const navUsers = el('nav-users');
+    if (navUsers) navUsers.hidden = !isOwner;
+    const openImport = el('open-import');
+    if (openImport) openImport.hidden = !isOwner;
+  } catch (e) {
+    // 401 already triggers redirect inside request()
+  }
+}
+el('logout-btn')?.addEventListener('click', async () => {
+  try { await fetch('/api/auth/logout', { method: 'POST' }); } finally { window.location.href = '/login'; }
+});
 function icons() { if (window.lucide) lucide.createIcons(); }
 async function dates() {
   const select=el('date');
@@ -317,7 +341,7 @@ async function portfolio() {
     const r = await request('/api/portfolio' + (date ? `?date=${encodeURIComponent(date)}` : ''));
     if (r.status === 'not_found' || !r.data) {
       lastPortfolioView = null;
-      const empty = date ? 'Não há carteira registrada nesta data.' : 'Nenhuma carteira confirmada. Importe um arquivo para começar.';
+      const empty = date ? 'Não há carteira registrada nesta data.' : (currentUser?.role === 'owner' ? 'Nenhuma carteira confirmada. Importe um arquivo para começar.' : 'Nenhuma carteira confirmada ainda.');
       if(el('summary')) el('summary').innerHTML = `<p>${empty}</p>`;
       if(el('groups')) el('groups').innerHTML = '';
       if(el('allocation-bar')) { el('allocation-bar').innerHTML = ''; el('allocation-bar').setAttribute('aria-label',empty); }
@@ -351,7 +375,7 @@ el('cancel').onclick=async()=>{try{if(d.token)await request(`/api/import/${encod
 }catch(e){if(loading)loading.hidden=true;el('import-section')?.classList.remove('is-processing');if(stepOne)stepOne.hidden=false;error(e);}}
 );
 function notify(message){const node=el('message');if(!node)return;node.innerHTML=`<p class="toast-success" role="status"><i data-lucide="circle-check"></i>${safe(message)}</p>`;icons();window.setTimeout(()=>{if(node.textContent.includes(message))node.textContent='';},4500);}
-el('date')?.addEventListener('change',()=>{portfolio();historyChart(el('date').value);}); el('refresh')?.addEventListener('click',()=>{portfolio();historyChart(el('date')?.value||'');}); dates().catch(error); portfolio(); historyChart(el('date')?.value||'');
+el('date')?.addEventListener('change',()=>{portfolio();historyChart(el('date').value);}); el('refresh')?.addEventListener('click',()=>{portfolio();historyChart(el('date')?.value||'');}); loadSession().then(() => { dates().catch(error); portfolio(); historyChart(el('date')?.value||''); });
 document.addEventListener('click',e=>{const open=document.querySelector('.summary-alerts[open]');if(open&&!e.target.closest('.summary-alerts, .summary-alerts-pop'))open.removeAttribute('open');});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelector('.summary-alerts[open]')?.removeAttribute('open');});
 
