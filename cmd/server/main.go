@@ -1,12 +1,15 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 
+	"assessor/internal/auth"
 	"assessor/internal/pdfimport"
 	"assessor/internal/portfolio"
 	"assessor/internal/store"
@@ -22,20 +25,94 @@ func main() {
 		log.Fatal(err)
 	}
 	defer db.Close()
-	mux := http.NewServeMux()
-	mux.Handle("/api/portfolio", portfolio.Handler(db))
-	mux.Handle("/api/portfolio/history", portfolio.HistoryHandler(db))
-	mux.Handle("/mcp", portfolio.MCPHandler(db))
-	mux.HandleFunc("GET /positions", func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, "web/positions.html") })
-	mux.HandleFunc("GET /import", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "/positions#import-section", http.StatusPermanentRedirect)
-	})
+
+	if err := auth.BootstrapOwner(
+		context.Background(),
+		db,
+		os.Getenv("BOOTSTRAP_OWNER_EMAIL"),
+		os.Getenv("BOOTSTRAP_OWNER_PASSWORD"),
+		os.Getenv("BOOTSTRAP_OWNER_NAME"),
+	); err != nil {
+		log.Fatal(err)
+	}
+
 	pdfClient := pdfimport.NewClientFromEnv()
-	imports := &imports{db: db, pending: map[string]preview{}, extractPDF: pdfClient.Extract}
-	mux.HandleFunc("POST /api/import", imports.upload)
-	mux.HandleFunc("POST /api/import/{token}/confirm", imports.action)
-	mux.HandleFunc("DELETE /api/import/{token}", imports.action)
-	mux.HandleFunc("GET /api/dates", func(w http.ResponseWriter, r *http.Request) {
+	imp := &imports{db: db, pending: map[string]preview{}, extractPDF: pdfClient.Extract}
+	mux := newMux(db, auth.NewSQLStore(db), imp, "web")
+
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
+	}
+	log.Fatal(http.ListenAndServe(":"+port, mux))
+}
+
+func newMux(db *sql.DB, authStore auth.Store, imp *imports, webDir string) http.Handler {
+	mux := http.NewServeMux()
+	authHandler := auth.NewHTTPHandler(authStore)
+
+	serveWebFile := func(name string) http.Handler {
+		fullPath := filepath.Join(webDir, name)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			f, err := os.Open(fullPath)
+			if err != nil {
+				http.NotFound(w, r)
+				return
+			}
+			defer f.Close()
+			info, err := f.Stat()
+			if err != nil {
+				http.NotFound(w, r)
+				return
+			}
+			http.ServeContent(w, r, info.Name(), info.ModTime(), f)
+		})
+	}
+
+	cop := http.NewCrossOriginProtection()
+	protectCSRF := func(h http.Handler) http.Handler {
+		return cop.Handler(h)
+	}
+	requireAuth := func(h http.Handler) http.Handler {
+		return auth.RequireAuth(authStore, h)
+	}
+	requireOwner := func(h http.Handler) http.Handler {
+		return auth.RequireAuth(authStore, auth.RequireOwner(h))
+	}
+
+	// MCP permanece aberto e somente leitura.
+	mux.Handle("/mcp", portfolio.MCPHandler(db))
+
+	// Rotas públicas de autenticação e assets.
+	mux.Handle("GET /login", serveWebFile("login.html"))
+	mux.Handle("POST /api/auth/login", protectCSRF(http.HandlerFunc(authHandler.Login)))
+	mux.Handle("POST /api/auth/logout", protectCSRF(http.HandlerFunc(authHandler.Logout)))
+
+	publicAssets := []string{
+		"style.css",
+		"login.js",
+		"logo-dark.svg",
+		"logo-light.svg",
+		"icon.svg",
+		"icon-192.png",
+		"icon-512.png",
+		"manifest.webmanifest",
+		"sw.js",
+	}
+	for _, asset := range publicAssets {
+		mux.Handle("GET /"+asset, serveWebFile(asset))
+	}
+
+	// Rotas autenticadas (owner e manager).
+	mux.Handle("GET /api/auth/me", requireAuth(http.HandlerFunc(authHandler.Me)))
+	mux.Handle("GET /{$}", requireAuth(serveWebFile("index.html")))
+	mux.Handle("GET /index.html", requireAuth(serveWebFile("index.html")))
+	mux.Handle("GET /positions", requireAuth(serveWebFile("positions.html")))
+	mux.Handle("GET /positions.html", requireAuth(serveWebFile("positions.html")))
+	mux.Handle("GET /app.js", requireAuth(serveWebFile("app.js")))
+	mux.Handle("GET /api/portfolio", requireAuth(portfolio.Handler(db)))
+	mux.Handle("GET /api/portfolio/history", requireAuth(portfolio.HistoryHandler(db)))
+	mux.Handle("GET /api/dates", requireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		dates, err := store.Dates(r.Context(), db)
 		if err != nil {
 			http.Error(w, "Não foi possível consultar datas", http.StatusInternalServerError)
@@ -43,11 +120,21 @@ func main() {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(dates)
-	})
-	mux.Handle("/", http.FileServer(http.Dir("web")))
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8080"
-	}
-	log.Fatal(http.ListenAndServe(":"+port, mux))
+	})))
+
+	// Rotas exclusivas de owner.
+	mux.Handle("GET /carteira.csv", requireOwner(serveWebFile("carteira.csv")))
+	mux.Handle("POST /api/import", protectCSRF(requireOwner(http.HandlerFunc(imp.upload))))
+	mux.Handle("POST /api/import/{token}/confirm", protectCSRF(requireOwner(http.HandlerFunc(imp.action))))
+	mux.Handle("DELETE /api/import/{token}", protectCSRF(requireOwner(http.HandlerFunc(imp.action))))
+	mux.Handle("GET /users", requireOwner(serveWebFile("users.html")))
+	mux.Handle("GET /users.html", requireOwner(serveWebFile("users.html")))
+	mux.Handle("GET /users.js", requireOwner(serveWebFile("users.js")))
+	mux.Handle("GET /api/users", requireOwner(http.HandlerFunc(authHandler.ListUsers)))
+	mux.Handle("POST /api/users", protectCSRF(requireOwner(http.HandlerFunc(authHandler.CreateUser))))
+	mux.Handle("PATCH /api/users/{id}", protectCSRF(requireOwner(http.HandlerFunc(authHandler.UpdateUser))))
+	mux.Handle("POST /api/users/{id}/password", protectCSRF(requireOwner(http.HandlerFunc(authHandler.ResetPassword))))
+	mux.Handle("DELETE /api/users/{id}", protectCSRF(requireOwner(http.HandlerFunc(authHandler.DeleteUser))))
+
+	return mux
 }
