@@ -12,6 +12,7 @@ import (
 	"assessor/internal/auth"
 	"assessor/internal/pdfimport"
 	"assessor/internal/portfolio"
+	"assessor/internal/recommendations"
 	"assessor/internal/store"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
@@ -38,7 +39,7 @@ func main() {
 
 	pdfClient := pdfimport.NewClientFromEnv()
 	imp := &imports{db: db, pending: map[string]preview{}, extractPDF: pdfClient.Extract}
-	mux := newMux(db, auth.NewSQLStore(db), imp, "web")
+	mux := newMux(db, auth.NewSQLStore(db), recommendations.NewSQLStore(db), imp, "web")
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -47,9 +48,10 @@ func main() {
 	log.Fatal(http.ListenAndServe(":"+port, mux))
 }
 
-func newMux(db *sql.DB, authStore auth.Store, imp *imports, webDir string) http.Handler {
+func newMux(db *sql.DB, authStore auth.Store, recStore recommendations.Store, imp *imports, webDir string) http.Handler {
 	mux := http.NewServeMux()
 	authHandler := auth.NewHTTPHandler(authStore)
+	recHandler := recommendations.NewHTTPHandler(recStore)
 
 	serveWebFile := func(name string) http.Handler {
 		fullPath := filepath.Join(webDir, name)
@@ -109,7 +111,14 @@ func newMux(db *sql.DB, authStore auth.Store, imp *imports, webDir string) http.
 	mux.Handle("GET /index.html", requireAuth(serveWebFile("index.html")))
 	mux.Handle("GET /positions", requireAuth(serveWebFile("positions.html")))
 	mux.Handle("GET /positions.html", requireAuth(serveWebFile("positions.html")))
+	mux.Handle("GET /recommendations", requireAuth(serveWebFile("recommendations.html")))
+	mux.Handle("GET /recommendations.html", requireAuth(serveWebFile("recommendations.html")))
 	mux.Handle("GET /app.js", requireAuth(serveWebFile("app.js")))
+	mux.Handle("GET /recommendations.js", requireAuth(serveWebFile("recommendations.js")))
+	mux.Handle("GET /api/recommendations", requireAuth(http.HandlerFunc(recHandler.List)))
+	mux.Handle("POST /api/recommendations", protectCSRF(requireAuth(http.HandlerFunc(recHandler.Create))))
+	mux.Handle("PATCH /api/recommendations/{id}", protectCSRF(requireAuth(http.HandlerFunc(recHandler.UpdateStatus))))
+	mux.Handle("DELETE /api/recommendations/{id}", protectCSRF(requireAuth(http.HandlerFunc(recHandler.Delete))))
 	mux.Handle("GET /api/portfolio", requireAuth(portfolio.Handler(db)))
 	mux.Handle("GET /api/portfolio/history", requireAuth(portfolio.HistoryHandler(db)))
 	mux.Handle("GET /api/dates", requireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

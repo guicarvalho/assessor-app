@@ -8,10 +8,11 @@ Instale Docker e Docker Compose e execute `docker compose up --build`. Acesse <h
 
 Se a porta 8080 estiver ocupada, use `APP_PORT=18080 docker compose up --build` e acesse <http://127.0.0.1:18080>.
 
-Os dados ficam no volume Docker `postgres_data`. Para parar, execute `docker compose down`; não inclua `-v` se quiser preservar os dados. Os scripts em `migrations/` são executados automaticamente apenas na criação inicial do volume PostgreSQL; em bancos existentes, aplique manualmente a migração de autenticação antes de subir a nova versão:
+Os dados ficam no volume Docker `postgres_data`. Para parar, execute `docker compose down`; não inclua `-v` se quiser preservar os dados. Os scripts em `migrations/` são executados automaticamente apenas na criação inicial do volume PostgreSQL; em bancos existentes, aplique manualmente as migrações pendentes antes de subir a nova versão:
 
 ```sh
 docker compose exec -T db psql -U assessor -d assessor < migrations/002_users_auth.sql
+docker compose exec -T db psql -U assessor -d assessor < migrations/003_recommendations.sql
 ```
 
 ### Primeiro acesso (bootstrap do proprietário)
@@ -57,6 +58,7 @@ Para executá-los, use exclusivamente um banco descartável vazio chamado `asses
 docker compose exec -T db createdb -U assessor assessor_test
 docker compose exec -T db psql -U assessor -d assessor_test < migrations/001_portfolio.sql
 docker compose exec -T db psql -U assessor -d assessor_test < migrations/002_users_auth.sql
+docker compose exec -T db psql -U assessor -d assessor_test < migrations/003_recommendations.sql
 docker run --rm --network assessor_default -v "$PWD:/src" -w /src \
   -e TEST_DATABASE_URL='postgres://assessor:assessor@db:5432/assessor_test?sslmode=disable' \
   golang:1.27 go test ./... -count=1

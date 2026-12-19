@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"assessor/internal/auth"
+	"assessor/internal/recommendations"
 )
 
 type stubAuthStore struct {
@@ -42,15 +43,37 @@ func (s *stubAuthStore) UpdateUser(context.Context, string, *string, *bool) (aut
 func (s *stubAuthStore) ResetPassword(context.Context, string, string) error { return auth.ErrNotFound }
 func (s *stubAuthStore) DeleteUser(context.Context, string) error            { return auth.ErrNotFound }
 
+type stubRecommendationsStore struct{}
+
+func (s *stubRecommendationsStore) List(context.Context, string) ([]recommendations.Recommendation, error) {
+	return []recommendations.Recommendation{}, nil
+}
+func (s *stubRecommendationsStore) Create(_ context.Context, in recommendations.CreateInput, _, authorName string) (recommendations.Recommendation, error) {
+	return recommendations.Recommendation{
+		ID:              "rec-1",
+		RecommendedDate: in.RecommendedDate,
+		Notes:           in.Notes,
+		Status:          recommendations.StatusPending,
+		CreatedByName:   authorName,
+		Items:           []recommendations.Item{},
+	}, nil
+}
+func (s *stubRecommendationsStore) UpdateStatus(_ context.Context, id, status string) (recommendations.Recommendation, error) {
+	return recommendations.Recommendation{ID: id, Status: status, Items: []recommendations.Item{}}, nil
+}
+func (s *stubRecommendationsStore) Delete(context.Context, string) error { return nil }
+
 func makeStubWebDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	files := map[string]string{
 		"index.html":           "<html>index</html>",
 		"positions.html":       "<html>positions</html>",
+		"recommendations.html": "<html>recommendations</html>",
 		"login.html":           "<html>login</html>",
 		"users.html":           "<html>users</html>",
 		"app.js":               "console.log('app')",
+		"recommendations.js":   "console.log('recommendations')",
 		"login.js":             "console.log('login')",
 		"users.js":             "console.log('users')",
 		"style.css":            "body{}",
@@ -79,7 +102,8 @@ func TestAccessMatrix(t *testing.T) {
 		},
 	}
 	imp := &imports{pending: map[string]preview{}}
-	handler := newMux(nil, store, imp, makeStubWebDir(t))
+	recStore := &stubRecommendationsStore{}
+	handler := newMux(nil, store, recStore, imp, makeStubWebDir(t))
 
 	doReq := func(method, target, token, body string) *httptest.ResponseRecorder {
 		var rBody *strings.Reader
@@ -148,10 +172,29 @@ func TestAccessMatrix(t *testing.T) {
 				t.Fatalf("cross-origin POST %s = %d, want 403", path, w.Code)
 			}
 		}
+		recMutations := []struct{ method, path, body string }{
+			{http.MethodPost, "/api/recommendations", `{"recommended_date":"2026-12-19","items":[{"operation":"sell","asset_class":"FIIs","asset":"XPLG11","target_type":"total"}]}`},
+			{http.MethodPatch, "/api/recommendations/rec-1", `{"status":"executed"}`},
+			{http.MethodDelete, "/api/recommendations/rec-1", ""},
+		}
+		for _, tc := range recMutations {
+			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+			req.Host = "assessor.local"
+			if tc.body != "" {
+				req.Header.Set("Content-Type", "application/json")
+			}
+			req.Header.Set("Origin", "https://evil.example")
+			req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: "manager-tok"})
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, req)
+			if w.Code != http.StatusForbidden {
+				t.Fatalf("cross-origin %s %s = %d, want 403", tc.method, tc.path, w.Code)
+			}
+		}
 	})
 
 	t.Run("unauthenticated protected routes redirect or return 401", func(t *testing.T) {
-		redirects := []string{"/", "/index.html", "/positions", "/positions.html", "/users", "/users.html", "/carteira.csv"}
+		redirects := []string{"/", "/index.html", "/positions", "/positions.html", "/recommendations", "/recommendations.html", "/users", "/users.html", "/carteira.csv"}
 		for _, path := range redirects {
 			w := doReq(http.MethodGet, path, "", "")
 			if w.Code != http.StatusFound || w.Header().Get("Location") != "/login" {
@@ -163,11 +206,16 @@ func TestAccessMatrix(t *testing.T) {
 		}
 		unauthorized := []struct{ method, path string }{
 			{http.MethodGet, "/app.js"},
+			{http.MethodGet, "/recommendations.js"},
 			{http.MethodGet, "/users.js"},
 			{http.MethodGet, "/api/auth/me"},
 			{http.MethodGet, "/api/portfolio"},
 			{http.MethodGet, "/api/portfolio/history"},
 			{http.MethodGet, "/api/dates"},
+			{http.MethodGet, "/api/recommendations"},
+			{http.MethodPost, "/api/recommendations"},
+			{http.MethodPatch, "/api/recommendations/1"},
+			{http.MethodDelete, "/api/recommendations/1"},
 			{http.MethodPost, "/api/import"},
 			{http.MethodPost, "/api/import/tok/confirm"},
 			{http.MethodDelete, "/api/import/tok"},
@@ -188,8 +236,8 @@ func TestAccessMatrix(t *testing.T) {
 		}
 	})
 
-	t.Run("manager allowed on read routes and denied 403 on owner routes", func(t *testing.T) {
-		allowed := []string{"/", "/index.html", "/positions", "/positions.html", "/app.js", "/api/auth/me"}
+	t.Run("manager allowed on read and recommendations routes and denied 403 on owner routes", func(t *testing.T) {
+		allowed := []string{"/", "/index.html", "/positions", "/positions.html", "/recommendations", "/recommendations.html", "/app.js", "/recommendations.js", "/api/auth/me", "/api/recommendations"}
 		for _, path := range allowed {
 			w := doReq(http.MethodGet, path, "manager-tok", "")
 			if w.Code != http.StatusOK {
@@ -198,6 +246,18 @@ func TestAccessMatrix(t *testing.T) {
 			if w.Header().Get("Cache-Control") != "no-store" {
 				t.Fatalf("GET %s as manager missing Cache-Control: no-store", path)
 			}
+		}
+		wCreate := doReq(http.MethodPost, "/api/recommendations", "manager-tok", `{"recommended_date":"2026-12-19","items":[{"operation":"sell","asset_class":"FIIs","asset":"XPLG11","target_type":"total"}]}`)
+		if wCreate.Code != http.StatusCreated || wCreate.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("POST /api/recommendations as manager = %d cc=%q, want 201 no-store", wCreate.Code, wCreate.Header().Get("Cache-Control"))
+		}
+		wPatch := doReq(http.MethodPatch, "/api/recommendations/rec-1", "manager-tok", `{"status":"executed"}`)
+		if wPatch.Code != http.StatusOK || wPatch.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("PATCH /api/recommendations/rec-1 as manager = %d cc=%q, want 200 no-store", wPatch.Code, wPatch.Header().Get("Cache-Control"))
+		}
+		wDel := doReq(http.MethodDelete, "/api/recommendations/rec-1", "manager-tok", "")
+		if wDel.Code != http.StatusNoContent || wDel.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("DELETE /api/recommendations/rec-1 as manager = %d cc=%q, want 204 no-store", wDel.Code, wDel.Header().Get("Cache-Control"))
 		}
 		forbidden := []struct{ method, path string }{
 			{http.MethodGet, "/carteira.csv"},
@@ -221,8 +281,8 @@ func TestAccessMatrix(t *testing.T) {
 		}
 	})
 
-	t.Run("owner allowed on owner routes", func(t *testing.T) {
-		allowed := []string{"/", "/index.html", "/positions", "/positions.html", "/app.js", "/carteira.csv", "/users", "/users.html", "/users.js", "/api/auth/me", "/api/users"}
+	t.Run("owner allowed on owner and recommendations routes", func(t *testing.T) {
+		allowed := []string{"/", "/index.html", "/positions", "/positions.html", "/recommendations", "/recommendations.html", "/app.js", "/recommendations.js", "/carteira.csv", "/users", "/users.html", "/users.js", "/api/auth/me", "/api/recommendations", "/api/users"}
 		for _, path := range allowed {
 			w := doReq(http.MethodGet, path, "owner-tok", "")
 			if w.Code != http.StatusOK {
@@ -231,6 +291,18 @@ func TestAccessMatrix(t *testing.T) {
 			if w.Header().Get("Cache-Control") != "no-store" {
 				t.Fatalf("GET %s as owner missing Cache-Control: no-store", path)
 			}
+		}
+		wCreate := doReq(http.MethodPost, "/api/recommendations", "owner-tok", `{"recommended_date":"2026-12-19","items":[{"operation":"buy","asset_class":"FIIs","asset":"IMBB11","target_type":"amount","amount_brl":"18500.00"}]}`)
+		if wCreate.Code != http.StatusCreated || wCreate.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("POST /api/recommendations as owner = %d cc=%q, want 201 no-store", wCreate.Code, wCreate.Header().Get("Cache-Control"))
+		}
+		wPatch := doReq(http.MethodPatch, "/api/recommendations/rec-1", "owner-tok", `{"status":"discarded"}`)
+		if wPatch.Code != http.StatusOK || wPatch.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("PATCH /api/recommendations/rec-1 as owner = %d cc=%q, want 200 no-store", wPatch.Code, wPatch.Header().Get("Cache-Control"))
+		}
+		wDel := doReq(http.MethodDelete, "/api/recommendations/rec-1", "owner-tok", "")
+		if wDel.Code != http.StatusNoContent || wDel.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("DELETE /api/recommendations/rec-1 as owner = %d cc=%q, want 204 no-store", wDel.Code, wDel.Header().Get("Cache-Control"))
 		}
 	})
 
