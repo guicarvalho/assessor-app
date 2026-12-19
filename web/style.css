@@ -170,3 +170,37 @@ fieldset.rec-item-row{margin:0;min-width:0}
 @media(max-width:960px){.rec-item-row{grid-template-columns:1fr 1fr 1fr}}
 @media(max-width:640px){.rec-form-meta{grid-template-columns:1fr}.rec-item-row{grid-template-columns:1fr 1fr}.rec-item-remove{justify-content:flex-end}.rec-form-actions button{width:100%}.rec-card{padding:14px 12px}}
 @media(max-width:420px){.rec-item-row{grid-template-columns:1fr}}
+/* Movements page */
+.mov-income-card{display:grid;gap:6px;padding:22px 26px}
+.mov-income-card .eyebrow{margin:0}
+.mov-income-value{font-family:Manrope,'DM Sans',sans-serif;font-size:clamp(1.85rem,4vw,2.6rem);letter-spacing:-.04em;font-variant-numeric:tabular-nums;font-weight:700;color:#171a16}
+.mov-income-meta{margin:0;font-size:.86rem;color:#6e746a}
+.mov-filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) auto;gap:12px;align-items:end;margin:16px 0 18px}
+.mov-filters input,.mov-filters select{width:100%;min-height:42px;margin-top:6px;padding:9px 12px;border:1px solid #dfe3da;border-radius:9px;background:#fff;color:#171a16}
+.mov-filter-actions{display:flex;gap:8px;align-items:center}
+.mov-filter-actions button{white-space:nowrap}
+.mov-summary-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:14px 0}
+.mov-summary-stat{display:grid;gap:4px;padding:13px 15px;border:1px solid #e6e9e2;border-radius:12px;background:#fbfcfa}
+.mov-summary-stat span{font-size:.8rem;color:#62685f}
+.mov-summary-stat strong{font:700 1.45rem Manrope,'DM Sans',sans-serif;font-variant-numeric:tabular-nums;color:#171a16}
+.mov-summary-stat.is-new{background:#f2f8e8;border-color:#d4e8b5}
+.mov-summary-stat.is-new strong{color:#356010}
+.mov-event-badge{display:inline-flex;align-items:center;padding:4px 9px;border-radius:999px;font-size:.75rem;font-weight:700;border:1px solid transparent;white-space:nowrap}
+.mov-event-badge.event-buy{background:#e8f5ec;color:#23623b;border-color:#cfe6d5}
+.mov-event-badge.event-sell{background:#fbeeee;color:#8f2424;border-color:#e9cdcd}
+.mov-event-badge.event-income{background:#eef7df;color:#3b6b0e;border-color:#d4e8b5}
+.mov-cell-sub{display:block;margin-top:3px;font-size:.76rem;color:#6e746a;white-space:normal;max-width:260px}
+#mov-import-preview{margin-top:20px;padding-top:18px;border-top:1px solid #e8ebe5}
+:root[data-theme="dark"] .mov-income-value,:root[data-theme="dark"] .mov-summary-stat strong{color:#edf0e9}
+:root[data-theme="dark"] .mov-income-meta,:root[data-theme="dark"] .mov-summary-stat span,:root[data-theme="dark"] .mov-cell-sub{color:#b4bbae}
+:root[data-theme="dark"] .mov-filters input,:root[data-theme="dark"] .mov-filters select{background:#20251e;border-color:#3a4135;color:#edf0e9}
+:root[data-theme="dark"] .mov-summary-stat{background:#20251e;border-color:#343a31}
+:root[data-theme="dark"] .mov-summary-stat.is-new{background:#243222;border-color:#3b5732}
+:root[data-theme="dark"] .mov-summary-stat.is-new strong{color:#b8f06a}
+:root[data-theme="dark"] .mov-event-badge.event-buy{background:#203529;color:#a2dbb3;border-color:#314e3a}
+:root[data-theme="dark"] .mov-event-badge.event-sell{background:#382222;color:#f3a8a8;border-color:#5a3333}
+:root[data-theme="dark"] .mov-event-badge.event-income{background:#28381d;color:#b8f06a;border-color:#3e582b}
+:root[data-theme="dark"] #mov-import-preview{border-color:#343a31}
+@media(max-width:960px){.mov-filters{grid-template-columns:1fr 1fr}.mov-filter-actions{grid-column:1/-1}}
+@media(max-width:640px){.nav-list{left:8px;right:8px;padding:4px}.nav-item{padding:6px 2px;font-size:.63rem;letter-spacing:-.025em}.nav-item svg{width:18px;height:18px}.mov-income-card{padding:18px 15px}.mov-filters{grid-template-columns:1fr}.mov-filter-actions button{flex:1}}
+@media(max-width:420px){.nav-item{font-size:.58rem;letter-spacing:-.035em;gap:2px}.nav-item svg{width:17px;height:17px}}

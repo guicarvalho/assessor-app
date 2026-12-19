@@ -13,6 +13,7 @@ Os dados ficam no volume Docker `postgres_data`. Para parar, execute `docker com
 ```sh
 docker compose exec -T db psql -U assessor -d assessor < migrations/002_users_auth.sql
 docker compose exec -T db psql -U assessor -d assessor < migrations/003_recommendations.sql
+docker compose exec -T db psql -U assessor -d assessor < migrations/004_movements.sql
 ```
 
 ### Primeiro acesso (bootstrap do proprietário)
@@ -59,6 +60,7 @@ docker compose exec -T db createdb -U assessor assessor_test
 docker compose exec -T db psql -U assessor -d assessor_test < migrations/001_portfolio.sql
 docker compose exec -T db psql -U assessor -d assessor_test < migrations/002_users_auth.sql
 docker compose exec -T db psql -U assessor -d assessor_test < migrations/003_recommendations.sql
+docker compose exec -T db psql -U assessor -d assessor_test < migrations/004_movements.sql
 docker run --rm --network assessor_default -v "$PWD:/src" -w /src \
   -e TEST_DATABASE_URL='postgres://assessor:assessor@db:5432/assessor_test?sslmode=disable' \
   golang:1.27 go test ./... -count=1

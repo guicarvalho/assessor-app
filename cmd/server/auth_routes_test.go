@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"assessor/internal/auth"
+	"assessor/internal/movements"
 	"assessor/internal/recommendations"
 )
 
@@ -63,6 +64,22 @@ func (s *stubRecommendationsStore) UpdateStatus(_ context.Context, id, status st
 }
 func (s *stubRecommendationsStore) Delete(context.Context, string) error { return nil }
 
+type stubMovementsStore struct{}
+
+func (s *stubMovementsStore) FindExistingHashes(context.Context, []string) (map[string]bool, error) {
+	return map[string]bool{}, nil
+}
+func (s *stubMovementsStore) InsertBatch(context.Context, []movements.Movement) (int, error) {
+	return 0, nil
+}
+func (s *stubMovementsStore) List(context.Context, movements.ListFilter) (movements.ListResult, error) {
+	return movements.ListResult{
+		Movements:      []movements.Movement{},
+		IncomeTotalBRL: "0.00",
+		Tickers:        []string{},
+	}, nil
+}
+
 func makeStubWebDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -70,10 +87,12 @@ func makeStubWebDir(t *testing.T) string {
 		"index.html":           "<html>index</html>",
 		"positions.html":       "<html>positions</html>",
 		"recommendations.html": "<html>recommendations</html>",
+		"movements.html":       "<html>movements</html>",
 		"login.html":           "<html>login</html>",
 		"users.html":           "<html>users</html>",
 		"app.js":               "console.log('app')",
 		"recommendations.js":   "console.log('recommendations')",
+		"movements.js":         "console.log('movements')",
 		"login.js":             "console.log('login')",
 		"users.js":             "console.log('users')",
 		"style.css":            "body{}",
@@ -103,7 +122,8 @@ func TestAccessMatrix(t *testing.T) {
 	}
 	imp := &imports{pending: map[string]preview{}}
 	recStore := &stubRecommendationsStore{}
-	handler := newMux(nil, store, recStore, imp, makeStubWebDir(t))
+	movStore := &stubMovementsStore{}
+	handler := newMux(nil, store, recStore, movStore, imp, makeStubWebDir(t))
 
 	doReq := func(method, target, token, body string) *httptest.ResponseRecorder {
 		var rBody *strings.Reader
@@ -191,10 +211,26 @@ func TestAccessMatrix(t *testing.T) {
 				t.Fatalf("cross-origin %s %s = %d, want 403", tc.method, tc.path, w.Code)
 			}
 		}
+		movMutations := []struct{ method, path string }{
+			{http.MethodPost, "/api/movements/import"},
+			{http.MethodPost, "/api/movements/import/tok/confirm"},
+			{http.MethodDelete, "/api/movements/import/tok"},
+		}
+		for _, tc := range movMutations {
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			req.Host = "assessor.local"
+			req.Header.Set("Origin", "https://evil.example")
+			req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: "owner-tok"})
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, req)
+			if w.Code != http.StatusForbidden {
+				t.Fatalf("cross-origin %s %s = %d, want 403", tc.method, tc.path, w.Code)
+			}
+		}
 	})
 
 	t.Run("unauthenticated protected routes redirect or return 401", func(t *testing.T) {
-		redirects := []string{"/", "/index.html", "/positions", "/positions.html", "/recommendations", "/recommendations.html", "/users", "/users.html", "/carteira.csv"}
+		redirects := []string{"/", "/index.html", "/positions", "/positions.html", "/recommendations", "/recommendations.html", "/movements", "/movements.html", "/users", "/users.html", "/carteira.csv"}
 		for _, path := range redirects {
 			w := doReq(http.MethodGet, path, "", "")
 			if w.Code != http.StatusFound || w.Header().Get("Location") != "/login" {
@@ -207,6 +243,7 @@ func TestAccessMatrix(t *testing.T) {
 		unauthorized := []struct{ method, path string }{
 			{http.MethodGet, "/app.js"},
 			{http.MethodGet, "/recommendations.js"},
+			{http.MethodGet, "/movements.js"},
 			{http.MethodGet, "/users.js"},
 			{http.MethodGet, "/api/auth/me"},
 			{http.MethodGet, "/api/portfolio"},
@@ -216,6 +253,10 @@ func TestAccessMatrix(t *testing.T) {
 			{http.MethodPost, "/api/recommendations"},
 			{http.MethodPatch, "/api/recommendations/1"},
 			{http.MethodDelete, "/api/recommendations/1"},
+			{http.MethodGet, "/api/movements"},
+			{http.MethodPost, "/api/movements/import"},
+			{http.MethodPost, "/api/movements/import/tok/confirm"},
+			{http.MethodDelete, "/api/movements/import/tok"},
 			{http.MethodPost, "/api/import"},
 			{http.MethodPost, "/api/import/tok/confirm"},
 			{http.MethodDelete, "/api/import/tok"},
@@ -237,7 +278,7 @@ func TestAccessMatrix(t *testing.T) {
 	})
 
 	t.Run("manager allowed on read and recommendations routes and denied 403 on owner routes", func(t *testing.T) {
-		allowed := []string{"/", "/index.html", "/positions", "/positions.html", "/recommendations", "/recommendations.html", "/app.js", "/recommendations.js", "/api/auth/me", "/api/recommendations"}
+		allowed := []string{"/", "/index.html", "/positions", "/positions.html", "/recommendations", "/recommendations.html", "/movements", "/movements.html", "/app.js", "/recommendations.js", "/movements.js", "/api/auth/me", "/api/recommendations", "/api/movements"}
 		for _, path := range allowed {
 			w := doReq(http.MethodGet, path, "manager-tok", "")
 			if w.Code != http.StatusOK {
@@ -264,6 +305,9 @@ func TestAccessMatrix(t *testing.T) {
 			{http.MethodPost, "/api/import"},
 			{http.MethodPost, "/api/import/tok/confirm"},
 			{http.MethodDelete, "/api/import/tok"},
+			{http.MethodPost, "/api/movements/import"},
+			{http.MethodPost, "/api/movements/import/tok/confirm"},
+			{http.MethodDelete, "/api/movements/import/tok"},
 			{http.MethodGet, "/users"},
 			{http.MethodGet, "/users.html"},
 			{http.MethodGet, "/users.js"},
@@ -282,7 +326,7 @@ func TestAccessMatrix(t *testing.T) {
 	})
 
 	t.Run("owner allowed on owner and recommendations routes", func(t *testing.T) {
-		allowed := []string{"/", "/index.html", "/positions", "/positions.html", "/recommendations", "/recommendations.html", "/app.js", "/recommendations.js", "/carteira.csv", "/users", "/users.html", "/users.js", "/api/auth/me", "/api/recommendations", "/api/users"}
+		allowed := []string{"/", "/index.html", "/positions", "/positions.html", "/recommendations", "/recommendations.html", "/movements", "/movements.html", "/app.js", "/recommendations.js", "/movements.js", "/carteira.csv", "/users", "/users.html", "/users.js", "/api/auth/me", "/api/recommendations", "/api/movements", "/api/users"}
 		for _, path := range allowed {
 			w := doReq(http.MethodGet, path, "owner-tok", "")
 			if w.Code != http.StatusOK {
@@ -303,6 +347,18 @@ func TestAccessMatrix(t *testing.T) {
 		wDel := doReq(http.MethodDelete, "/api/recommendations/rec-1", "owner-tok", "")
 		if wDel.Code != http.StatusNoContent || wDel.Header().Get("Cache-Control") != "no-store" {
 			t.Fatalf("DELETE /api/recommendations/rec-1 as owner = %d cc=%q, want 204 no-store", wDel.Code, wDel.Header().Get("Cache-Control"))
+		}
+		wMovImp := doReq(http.MethodPost, "/api/movements/import", "owner-tok", "")
+		if wMovImp.Code != http.StatusBadRequest || wMovImp.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("POST /api/movements/import as owner = %d cc=%q, want 400 no-store", wMovImp.Code, wMovImp.Header().Get("Cache-Control"))
+		}
+		wMovConf := doReq(http.MethodPost, "/api/movements/import/missing/confirm", "owner-tok", "")
+		if wMovConf.Code != http.StatusNotFound || wMovConf.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("POST /api/movements/import/missing/confirm as owner = %d cc=%q, want 404 no-store", wMovConf.Code, wMovConf.Header().Get("Cache-Control"))
+		}
+		wMovDel := doReq(http.MethodDelete, "/api/movements/import/missing", "owner-tok", "")
+		if wMovDel.Code != http.StatusNotFound || wMovDel.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("DELETE /api/movements/import/missing as owner = %d cc=%q, want 404 no-store", wMovDel.Code, wMovDel.Header().Get("Cache-Control"))
 		}
 	})
 

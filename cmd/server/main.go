@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 
 	"assessor/internal/auth"
+	"assessor/internal/movements"
 	"assessor/internal/pdfimport"
 	"assessor/internal/portfolio"
 	"assessor/internal/recommendations"
@@ -39,7 +40,7 @@ func main() {
 
 	pdfClient := pdfimport.NewClientFromEnv()
 	imp := &imports{db: db, pending: map[string]preview{}, extractPDF: pdfClient.Extract}
-	mux := newMux(db, auth.NewSQLStore(db), recommendations.NewSQLStore(db), imp, "web")
+	mux := newMux(db, auth.NewSQLStore(db), recommendations.NewSQLStore(db), movements.NewSQLStore(db), imp, "web")
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -48,10 +49,11 @@ func main() {
 	log.Fatal(http.ListenAndServe(":"+port, mux))
 }
 
-func newMux(db *sql.DB, authStore auth.Store, recStore recommendations.Store, imp *imports, webDir string) http.Handler {
+func newMux(db *sql.DB, authStore auth.Store, recStore recommendations.Store, movStore movements.Store, imp *imports, webDir string) http.Handler {
 	mux := http.NewServeMux()
 	authHandler := auth.NewHTTPHandler(authStore)
 	recHandler := recommendations.NewHTTPHandler(recStore)
+	movHandler := movements.NewHTTPHandler(movStore)
 
 	serveWebFile := func(name string) http.Handler {
 		fullPath := filepath.Join(webDir, name)
@@ -113,8 +115,12 @@ func newMux(db *sql.DB, authStore auth.Store, recStore recommendations.Store, im
 	mux.Handle("GET /positions.html", requireAuth(serveWebFile("positions.html")))
 	mux.Handle("GET /recommendations", requireAuth(serveWebFile("recommendations.html")))
 	mux.Handle("GET /recommendations.html", requireAuth(serveWebFile("recommendations.html")))
+	mux.Handle("GET /movements", requireAuth(serveWebFile("movements.html")))
+	mux.Handle("GET /movements.html", requireAuth(serveWebFile("movements.html")))
 	mux.Handle("GET /app.js", requireAuth(serveWebFile("app.js")))
 	mux.Handle("GET /recommendations.js", requireAuth(serveWebFile("recommendations.js")))
+	mux.Handle("GET /movements.js", requireAuth(serveWebFile("movements.js")))
+	mux.Handle("GET /api/movements", requireAuth(http.HandlerFunc(movHandler.List)))
 	mux.Handle("GET /api/recommendations", requireAuth(http.HandlerFunc(recHandler.List)))
 	mux.Handle("POST /api/recommendations", protectCSRF(requireAuth(http.HandlerFunc(recHandler.Create))))
 	mux.Handle("PATCH /api/recommendations/{id}", protectCSRF(requireAuth(http.HandlerFunc(recHandler.UpdateStatus))))
@@ -136,6 +142,9 @@ func newMux(db *sql.DB, authStore auth.Store, recStore recommendations.Store, im
 	mux.Handle("POST /api/import", protectCSRF(requireOwner(http.HandlerFunc(imp.upload))))
 	mux.Handle("POST /api/import/{token}/confirm", protectCSRF(requireOwner(http.HandlerFunc(imp.action))))
 	mux.Handle("DELETE /api/import/{token}", protectCSRF(requireOwner(http.HandlerFunc(imp.action))))
+	mux.Handle("POST /api/movements/import", protectCSRF(requireOwner(http.HandlerFunc(movHandler.Preview))))
+	mux.Handle("POST /api/movements/import/{token}/confirm", protectCSRF(requireOwner(http.HandlerFunc(movHandler.Confirm))))
+	mux.Handle("DELETE /api/movements/import/{token}", protectCSRF(requireOwner(http.HandlerFunc(movHandler.Discard))))
 	mux.Handle("GET /users", requireOwner(serveWebFile("users.html")))
 	mux.Handle("GET /users.html", requireOwner(serveWebFile("users.html")))
 	mux.Handle("GET /users.js", requireOwner(serveWebFile("users.js")))
