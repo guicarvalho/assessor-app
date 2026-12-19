@@ -42,6 +42,7 @@ let currentUser = null;
 let currentFilter = '';
 let lastRecommendations = [];
 let loadSeq = 0;
+let itemSeq = 0;
 let isSubmitting = false;
 
 function makeEl(tag, className, text) {
@@ -153,29 +154,93 @@ async function request(url, options) {
 }
 
 function showMessage(text, isError = false) {
-  const node = el('message');
-  if (!node) return;
-  node.textContent = '';
+  const statusNode = el('message-status');
+  const alertNode = el('message-alert');
+  clearMessage();
   if (isError) {
-    const p = makeEl('p', 'alert', text);
-    p.setAttribute('role', 'alert');
-    node.appendChild(p);
+    if (!alertNode) return;
+    alertNode.appendChild(makeEl('p', 'alert', text));
   } else {
+    if (!statusNode) return;
     const p = makeEl('p', 'toast-success');
-    p.setAttribute('role', 'status');
     p.appendChild(makeIcon('circle-check'));
     p.appendChild(document.createTextNode(text));
-    node.appendChild(p);
+    statusNode.appendChild(p);
     icons();
     window.setTimeout(() => {
-      if (node.textContent.includes(text)) node.textContent = '';
+      if (statusNode.textContent.includes(text)) statusNode.textContent = '';
     }, 4500);
   }
 }
 
 function clearMessage() {
-  const node = el('message');
-  if (node) node.textContent = '';
+  const statusNode = el('message-status');
+  const alertNode = el('message-alert');
+  if (statusNode) statusNode.textContent = '';
+  if (alertNode) alertNode.textContent = '';
+}
+
+function setFieldError(input, errorText) {
+  if (!input) return;
+  input.setAttribute('aria-invalid', 'true');
+  const errId = input.dataset.errorId;
+  const errNode = errId ? el(errId) : null;
+  if (errNode) {
+    errNode.textContent = errorText;
+    errNode.hidden = false;
+    input.setAttribute('aria-describedby', errId);
+  }
+}
+
+function clearFieldError(input) {
+  if (!input) return;
+  input.removeAttribute('aria-invalid');
+  const errId = input.dataset.errorId;
+  const errNode = errId ? el(errId) : null;
+  if (errNode) {
+    errNode.textContent = '';
+    errNode.hidden = true;
+  }
+  if (errId && input.getAttribute('aria-describedby') === errId) {
+    input.removeAttribute('aria-describedby');
+  }
+}
+
+function clearAllFormErrors() {
+  const form = el('create-rec-form');
+  if (!form) return;
+  for (const ctrl of form.querySelectorAll('[aria-invalid="true"]')) {
+    clearFieldError(ctrl);
+  }
+}
+
+function renumberItemLegends() {
+  const rows = document.querySelectorAll('#rec-items-container fieldset.rec-item-row');
+  rows.forEach((row, idx) => {
+    const legend = row.querySelector('legend');
+    if (legend) legend.textContent = `Item ${idx + 1}`;
+  });
+}
+
+function confirmDelete(dateText) {
+  const dialog = el('confirm-delete-dialog');
+  if (!dialog || typeof dialog.showModal !== 'function') {
+    return Promise.resolve(window.confirm(`Excluir a recomendação de ${dateText}? Esta ação não pode ser desfeita.`));
+  }
+  const textNode = el('confirm-delete-text');
+  if (textNode) {
+    textNode.textContent = `Excluir a recomendação de ${dateText}? Esta ação não pode ser desfeita.`;
+  }
+  dialog.returnValue = '';
+  return new Promise((resolve) => {
+    const onClose = () => {
+      const confirmed = dialog.returnValue === 'delete';
+      dialog.returnValue = '';
+      resolve(confirmed);
+    };
+    dialog.addEventListener('close', onClose, { once: true });
+    dialog.showModal();
+  });
 }
 
 async function loadSession() {
@@ -206,17 +271,27 @@ function syncItemRowState(row) {
   const isTotal = targetSelect.value === 'total';
   amountWrap.hidden = isTotal;
   amountInput.required = !isTotal;
-  if (isTotal) amountInput.value = '';
+  if (isTotal) {
+    amountInput.value = '';
+    clearFieldError(amountInput);
+  }
 }
 
 function addItemRow(defaults = {}) {
   const container = el('rec-items-container');
   if (!container) return;
 
-  const row = makeEl('div', 'rec-item-row');
+  const uid = ++itemSeq;
+  const row = makeEl('fieldset', 'rec-item-row');
+  row.appendChild(makeEl('legend', 'sr-only', `Item ${uid}`));
 
+  const opWrap = makeEl('div', 'rec-field-wrap');
+  const opId = `item-${uid}-operation`;
   const opLabel = makeEl('label', 'rec-field', 'Operação');
+  opLabel.setAttribute('for', opId);
   const opSelect = makeEl('select');
+  opSelect.id = opId;
+  opSelect.name = `items[${uid}][operation]`;
   opSelect.dataset.field = 'operation';
   for (const [val, text] of [['buy', 'Comprar'], ['sell', 'Vender']]) {
     const opt = makeEl('option', '', text);
@@ -224,10 +299,15 @@ function addItemRow(defaults = {}) {
     if ((defaults.operation || 'buy') === val) opt.selected = true;
     opSelect.appendChild(opt);
   }
-  opLabel.appendChild(opSelect);
+  opWrap.append(opLabel, opSelect);
 
+  const classWrap = makeEl('div', 'rec-field-wrap');
+  const classId = `item-${uid}-asset-class`;
   const classLabel = makeEl('label', 'rec-field', 'Classe');
+  classLabel.setAttribute('for', classId);
   const classSelect = makeEl('select');
+  classSelect.id = classId;
+  classSelect.name = `items[${uid}][asset_class]`;
   classSelect.dataset.field = 'asset_class';
   for (const cls of ASSET_CLASSES) {
     const opt = makeEl('option', '', cls.label);
@@ -235,19 +315,40 @@ function addItemRow(defaults = {}) {
     if ((defaults.asset_class || 'FIIs') === cls.value) opt.selected = true;
     classSelect.appendChild(opt);
   }
-  classLabel.appendChild(classSelect);
+  classWrap.append(classLabel, classSelect);
 
-  const assetLabel = makeEl('label', 'rec-field', 'Ativo / Ticker');
+  const assetWrap = makeEl('div', 'rec-field-wrap');
+  const assetId = `item-${uid}-asset`;
+  const assetErrId = `item-${uid}-asset-error`;
+  const assetLabel = makeEl('label', 'rec-field', 'Ativo / Ticker ');
+  assetLabel.setAttribute('for', assetId);
+  const assetReq = makeEl('span', 'req-mark', '*');
+  assetReq.setAttribute('aria-hidden', 'true');
+  assetLabel.appendChild(assetReq);
   const assetInput = makeEl('input');
+  assetInput.id = assetId;
+  assetInput.name = `items[${uid}][asset]`;
   assetInput.type = 'text';
   assetInput.dataset.field = 'asset';
+  assetInput.dataset.errorId = assetErrId;
   assetInput.placeholder = 'Ex.: IMBB11';
   assetInput.required = true;
+  assetInput.setAttribute('autocorrect', 'off');
+  assetInput.setAttribute('autocapitalize', 'characters');
+  assetInput.setAttribute('spellcheck', 'false');
   if (defaults.asset) assetInput.value = defaults.asset;
-  assetLabel.appendChild(assetInput);
+  const assetErr = makeEl('span', 'field-error');
+  assetErr.id = assetErrId;
+  assetErr.hidden = true;
+  assetWrap.append(assetLabel, assetInput, assetErr);
 
+  const targetWrap = makeEl('div', 'rec-field-wrap');
+  const targetId = `item-${uid}-target-type`;
   const targetLabel = makeEl('label', 'rec-field', 'Alvo');
+  targetLabel.setAttribute('for', targetId);
   const targetSelect = makeEl('select');
+  targetSelect.id = targetId;
+  targetSelect.name = `items[${uid}][target_type]`;
   targetSelect.dataset.field = 'target_type';
   for (const [val, text] of [['amount', 'Valor (R$)'], ['total', 'Total']]) {
     const opt = makeEl('option', '', text);
@@ -255,17 +356,30 @@ function addItemRow(defaults = {}) {
     if ((defaults.target_type || 'amount') === val) opt.selected = true;
     targetSelect.appendChild(opt);
   }
-  targetLabel.appendChild(targetSelect);
+  targetWrap.append(targetLabel, targetSelect);
 
-  const amountLabel = makeEl('label', 'rec-field', 'Valor (R$)');
-  amountLabel.dataset.fieldWrap = 'amount';
+  const amountWrap = makeEl('div', 'rec-field-wrap');
+  amountWrap.dataset.fieldWrap = 'amount';
+  const amountId = `item-${uid}-amount`;
+  const amountErrId = `item-${uid}-amount-error`;
+  const amountLabel = makeEl('label', 'rec-field', 'Valor (R$) ');
+  amountLabel.setAttribute('for', amountId);
+  const amountReq = makeEl('span', 'req-mark', '*');
+  amountReq.setAttribute('aria-hidden', 'true');
+  amountLabel.appendChild(amountReq);
   const amountInput = makeEl('input');
+  amountInput.id = amountId;
+  amountInput.name = `items[${uid}][amount_brl]`;
   amountInput.type = 'text';
   amountInput.inputMode = 'decimal';
   amountInput.dataset.field = 'amount_brl';
+  amountInput.dataset.errorId = amountErrId;
   amountInput.placeholder = '18.500,00';
   if (defaults.amount_brl) amountInput.value = defaults.amount_brl;
-  amountLabel.appendChild(amountInput);
+  const amountErr = makeEl('span', 'field-error');
+  amountErr.id = amountErrId;
+  amountErr.hidden = true;
+  amountWrap.append(amountLabel, amountInput, amountErr);
 
   const removeWrap = makeEl('div', 'rec-item-remove');
   const removeBtn = makeEl('button', 'secondary icon-button');
@@ -275,24 +389,38 @@ function addItemRow(defaults = {}) {
   removeBtn.appendChild(makeIcon('trash-2'));
   removeWrap.appendChild(removeBtn);
 
-  row.append(opLabel, classLabel, assetLabel, targetLabel, amountLabel, removeWrap);
+  row.append(opWrap, classWrap, assetWrap, targetWrap, amountWrap, removeWrap);
 
-  opSelect.addEventListener('change', () => syncItemRowState(row));
-  targetSelect.addEventListener('change', () => syncItemRowState(row));
+  opSelect.addEventListener('change', () => {
+    clearFieldError(targetSelect);
+    syncItemRowState(row);
+  });
+  targetSelect.addEventListener('change', () => {
+    clearFieldError(targetSelect);
+    syncItemRowState(row);
+  });
+  assetInput.addEventListener('input', () => clearFieldError(assetInput));
+  amountInput.addEventListener('input', () => clearFieldError(amountInput));
   removeBtn.addEventListener('click', () => {
     row.remove();
+    renumberItemLegends();
   });
 
   syncItemRowState(row);
   container.appendChild(row);
+  renumberItemLegends();
   icons();
 }
 
 function resetForm() {
+  clearAllFormErrors();
   const form = el('create-rec-form');
   if (form) form.reset();
   const dateInput = el('rec-date');
-  if (dateInput) dateInput.value = todayISO();
+  if (dateInput) {
+    dateInput.value = todayISO();
+    dateInput.dataset.errorId = 'rec-date-error';
+  }
   const container = el('rec-items-container');
   if (container) {
     container.textContent = '';
@@ -301,13 +429,28 @@ function resetForm() {
 }
 
 function collectAndValidatePayload() {
-  const dateVal = (el('rec-date')?.value || '').trim();
+  clearAllFormErrors();
+  let firstInvalid = null;
+  let firstErrorMessage = null;
+
+  const markInvalid = (input, fieldMsg, summaryMsg) => {
+    setFieldError(input, fieldMsg);
+    if (!firstInvalid) {
+      firstInvalid = input;
+      firstErrorMessage = summaryMsg || fieldMsg;
+    }
+  };
+
+  const dateInput = el('rec-date');
+  if (dateInput) dateInput.dataset.errorId = 'rec-date-error';
+  const dateVal = (dateInput?.value || '').trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateVal)) {
-    throw new Error('Informe uma data da recomendação válida.');
+    markInvalid(dateInput, 'Informe uma data válida.', 'Informe uma data da recomendação válida.');
   }
   const notes = (el('rec-notes')?.value || '').trim();
   const rows = [...document.querySelectorAll('#rec-items-container .rec-item-row')];
   if (rows.length === 0) {
+    el('add-item-btn')?.focus();
     throw new Error('Adicione ao menos um item à recomendação.');
   }
 
@@ -315,25 +458,37 @@ function collectAndValidatePayload() {
     const n = idx + 1;
     const operation = row.querySelector('select[data-field="operation"]').value;
     const asset_class = row.querySelector('select[data-field="asset_class"]').value;
-    const asset = row.querySelector('input[data-field="asset"]').value.trim();
-    const target_type = row.querySelector('select[data-field="target_type"]').value;
-    const rawAmount = row.querySelector('input[data-field="amount_brl"]').value;
+    const assetInput = row.querySelector('input[data-field="asset"]');
+    const asset = assetInput.value.trim();
+    const targetSelect = row.querySelector('select[data-field="target_type"]');
+    const target_type = targetSelect.value;
+    const amountInput = row.querySelector('input[data-field="amount_brl"]');
+    const rawAmount = amountInput.value;
 
     if (!asset) {
-      throw new Error(`Item ${n}: informe o ativo/ticker.`);
+      markInvalid(assetInput, 'Informe o ativo/ticker.', `Item ${n}: informe o ativo/ticker.`);
     }
     if (operation === 'buy' && target_type === 'total') {
-      throw new Error(`Item ${n}: compras exigem um valor em reais.`);
+      markInvalid(targetSelect, 'Compras exigem um valor em reais.', `Item ${n}: compras exigem um valor em reais.`);
     }
     if (target_type === 'total') {
       return { operation, asset_class, asset, target_type, amount_brl: null };
     }
     const parsed = parseBRLToCanonical(rawAmount);
     if (!parsed) {
-      throw new Error(`Item ${n}: informe um valor em reais maior que zero (ex.: 18.500,00).`);
+      markInvalid(
+        amountInput,
+        'Informe um valor > 0 (ex.: 18.500,00).',
+        `Item ${n}: informe um valor em reais maior que zero (ex.: 18.500,00).`
+      );
     }
     return { operation, asset_class, asset, target_type: 'amount', amount_brl: parsed };
   });
+
+  if (firstInvalid) {
+    firstInvalid.focus();
+    throw new Error(firstErrorMessage);
+  }
 
   return {
     recommended_date: dateVal,
@@ -427,10 +582,10 @@ function renderRecommendations(list) {
     deleteBtn.type = 'button';
     deleteBtn.appendChild(makeIcon('trash-2'));
     deleteBtn.appendChild(document.createTextNode('Excluir'));
+    deleteBtn.appendChild(makeEl('span', 'sr-only', ` recomendação de ${formatDateBR(rec.recommended_date)}`));
     deleteBtn.addEventListener('click', async () => {
-      if (!window.confirm(`Excluir a recomendação de ${formatDateBR(rec.recommended_date)}? Esta ação não pode ser desfeita.`)) {
-        return;
-      }
+      const confirmed = await confirmDelete(formatDateBR(rec.recommended_date));
+      if (!confirmed) return;
       clearMessage();
       deleteBtn.disabled = true;
       try {
@@ -471,6 +626,7 @@ async function loadRecommendations() {
 }
 
 el('add-item-btn')?.addEventListener('click', () => addItemRow());
+el('rec-date')?.addEventListener('input', (event) => clearFieldError(event.currentTarget));
 
 el('create-rec-form')?.addEventListener('submit', async (event) => {
   event.preventDefault();
