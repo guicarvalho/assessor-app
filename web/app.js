@@ -355,9 +355,22 @@ el('date')?.addEventListener('change',()=>{portfolio();historyChart(el('date').v
 document.addEventListener('click',e=>{const open=document.querySelector('.summary-alerts[open]');if(open&&!e.target.closest('.summary-alerts, .summary-alerts-pop'))open.removeAttribute('open');});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelector('.summary-alerts[open]')?.removeAttribute('open');});
 
+const THEME_KEY='assessor-theme';
 const themeButton=el('theme-toggle');
 const systemDarkQuery=window.matchMedia('(prefers-color-scheme: dark)');
-localStorage.removeItem('assessor-theme');
+function getSavedTheme(){
+  try{
+    const saved=localStorage.getItem(THEME_KEY);
+    return saved==='dark'||saved==='light'?saved:null;
+  }catch(e){
+    return null;
+  }
+}
+function saveTheme(theme){
+  try{
+    localStorage.setItem(THEME_KEY,theme);
+  }catch(e){}
+}
 function applyTheme(dark){
   document.documentElement.dataset.theme=dark?'dark':'light';
   updateThemeControl();
@@ -369,9 +382,14 @@ function applyTheme(dark){
   if(lastHistoryPoints)renderHistoryChart(lastHistoryPoints);
 }
 function updateThemeControl(){const dark=document.documentElement.dataset.theme==='dark';const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.setAttribute('content',dark?'#151813':'#f6f7f4');if(!themeButton)return;themeButton.setAttribute('aria-pressed',String(dark));themeButton.innerHTML=`<i data-lucide="${dark?'sun':'moon'}"></i><span>${dark?'Modo claro':'Modo noturno'}</span>`;icons();}
-applyTheme(systemDarkQuery.matches);
-systemDarkQuery.addEventListener?.('change',e=>applyTheme(e.matches));
-themeButton?.addEventListener('click',()=>applyTheme(document.documentElement.dataset.theme!=='dark'));
+const savedTheme=getSavedTheme();
+applyTheme(savedTheme?savedTheme==='dark':systemDarkQuery.matches);
+systemDarkQuery.addEventListener?.('change',e=>{if(!getSavedTheme())applyTheme(e.matches);});
+themeButton?.addEventListener('click',()=>{
+  const nextDark=document.documentElement.dataset.theme!=='dark';
+  saveTheme(nextDark?'dark':'light');
+  applyTheme(nextDark);
+});
 const privacyButton=el('privacy-toggle');
 function updatePrivacyControl(){
   if(!privacyButton)return;
