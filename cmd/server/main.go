@@ -58,6 +58,9 @@ func newMux(db *sql.DB, authStore auth.Store, recStore recommendations.Store, mo
 	serveWebFile := func(name string) http.Handler {
 		fullPath := filepath.Join(webDir, name)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if name == "lucide-0.468.0.min.js" {
+				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			}
 			f, err := os.Open(fullPath)
 			if err != nil {
 				http.NotFound(w, r)
@@ -94,6 +97,8 @@ func newMux(db *sql.DB, authStore auth.Store, recStore recommendations.Store, mo
 
 	publicAssets := []string{
 		"style.css",
+		"sidebar.js",
+		"lucide-0.468.0.min.js",
 		"login.js",
 		"logo-dark.svg",
 		"logo-light.svg",

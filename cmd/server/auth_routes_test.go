@@ -98,6 +98,8 @@ func makeStubWebDir(t *testing.T) string {
 		"login.js":             "console.log('login')",
 		"users.js":             "console.log('users')",
 		"style.css":            "body{}",
+		"sidebar.js":           "",
+		"lucide-0.468.0.min.js": "window.lucide = {};",
 		"carteira.csv":         "data_base;ativo\n",
 		"logo-dark.svg":        "<svg/>",
 		"logo-light.svg":       "<svg/>",
@@ -157,6 +159,7 @@ func TestAccessMatrix(t *testing.T) {
 		publicGETs := []string{
 			"/login",
 			"/style.css",
+			"/lucide-0.468.0.min.js",
 			"/login.js",
 			"/logo-dark.svg",
 			"/logo-light.svg",
