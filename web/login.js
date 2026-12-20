@@ -44,6 +44,7 @@ form?.addEventListener('submit', async (event) => {
       showError(data.error || 'E-mail ou senha inválidos.');
       return;
     }
+    try { localStorage.setItem('assessor-auth-user', JSON.stringify(data.user)); } catch {}
     window.location.href = '/';
   } catch {
     showError('Não foi possível conectar ao servidor.');

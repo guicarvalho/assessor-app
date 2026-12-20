@@ -1,4 +1,24 @@
 (() => {
+  const userKey = 'assessor-auth-user';
+  const roleLabel = role => role === 'owner' ? 'Proprietário' : 'Gestor';
+  const setUser = user => {
+    try {
+      if (user) localStorage.setItem(userKey, JSON.stringify(user));
+      else localStorage.removeItem(userKey);
+    } catch {}
+    const role = document.getElementById('user-role');
+    const users = document.getElementById('nav-users');
+    if (role) {
+      role.textContent = user ? roleLabel(user.role) : '';
+      role.title = user ? `${user.name} (${user.email})` : '';
+    }
+    if (users) users.hidden = user?.role !== 'owner';
+  };
+  let cachedUser = null;
+  try { cachedUser = JSON.parse(localStorage.getItem(userKey) || 'null'); } catch {}
+  window.assessorSession = { get: () => cachedUser, set: user => { cachedUser = user || null; setUser(cachedUser); }, clear: () => { cachedUser = null; setUser(null); } };
+  setUser(cachedUser);
+
   const button = document.getElementById('sidebar-toggle');
   if (!button) return;
   const key = 'assessor-sidebar-collapsed';

@@ -31,6 +31,7 @@ async function loadSession() {
   try {
     const d = await request('/api/auth/me');
     currentUser = d.user || null;
+    window.assessorSession?.set(currentUser);
     if (!currentUser) return;
     const roleNode = el('user-role');
     if (roleNode) {
@@ -47,6 +48,7 @@ async function loadSession() {
   }
 }
 el('logout-btn')?.addEventListener('click', async () => {
+  window.assessorSession?.clear();
   try { await fetch('/api/auth/logout', { method: 'POST' }); } finally { window.location.href = '/login'; }
 });
 function icons() { if (window.lucide) lucide.createIcons(); }
