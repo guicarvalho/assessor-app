@@ -288,3 +288,86 @@ func TestNewClientFromEnv(t *testing.T) {
 		t.Fatalf("expected non-nil HTTP client with timeout, got %+v", c.HTTP)
 	}
 }
+
+func TestExtractConsolidatesDuplicateAssetInSameAccount(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"choices": [{
+				"message": {
+					"content": "{\"positions\":[{\"data_base\":\"2026-02-28\",\"instituicao\":\"Avenue\",\"conta\":\"380253498\",\"ativo_id\":\"HYG\",\"ativo\":\"iShares iBoxx USD High Yield Corporate Bond ETF\",\"classe\":\"ETFs internacionais\",\"moeda\":\"USD\",\"valor_mercado\":\"1856,56\",\"emissor\":\"\",\"pais\":\"US\",\"quantidade\":\"23\",\"preco_medio\":\"80,72\"},{\"data_base\":\"2026-02-28\",\"instituicao\":\"Avenue\",\"conta\":\"380253498\",\"ativo_id\":\"VNQ\",\"ativo\":\"Vanguard Real Estate Index Fund ETF\",\"classe\":\"ETFs internacionais\",\"moeda\":\"USD\",\"valor_mercado\":\"1531,04\",\"emissor\":\"\",\"pais\":\"US\",\"quantidade\":\"16\",\"preco_medio\":\"95,69\"},{\"data_base\":\"2026-02-28\",\"instituicao\":\"Avenue\",\"conta\":\"380253498\",\"ativo_id\":\"HYG\",\"ativo\":\"iShares iBoxx USD High Yield Corporate Bond ETF\",\"classe\":\"ETFs internacionais\",\"moeda\":\"USD\",\"valor_mercado\":\"38,62\",\"emissor\":\"iShares\",\"pais\":\"US\",\"quantidade\":\"0,4784\",\"preco_medio\":\"80,72\"}]}"
+				}
+			}]
+		}`))
+	}))
+	defer server.Close()
+
+	client := Client{
+		HTTP:    server.Client(),
+		BaseURL: server.URL,
+		APIKey:  "test-api-key",
+		Model:   "test-model",
+	}
+	rows, err := client.Extract(context.Background(), "Stmt_20260228.pdf", []byte("%PDF-1.4 avenue"))
+	if err != nil {
+		t.Fatalf("Extract returned error: %v", err)
+	}
+	if len(rows) != 3 {
+		t.Fatalf("expected 3 rows (header + 2 consolidated positions), got %d: %+v", len(rows), rows)
+	}
+	wantHYG := []string{
+		"2026-02-28", "Avenue", "380253498", "HYG", "iShares iBoxx USD High Yield Corporate Bond ETF",
+		"ETFs internacionais", "USD", "1895,18", "iShares", "US", "23,4784", "80,72",
+	}
+	if !reflect.DeepEqual(rows[1], wantHYG) {
+		t.Errorf("consolidated HYG mismatch:\n got: %v\nwant: %v", rows[1], wantHYG)
+	}
+	if rows[2][3] != "VNQ" {
+		t.Errorf("expected VNQ second, got %v", rows[2][3])
+	}
+}
+
+func TestConsolidatePositionsWeightedAvgAndConflicts(t *testing.T) {
+	t.Run("weighted average price", func(t *testing.T) {
+		got := consolidatePositions([]extractedPosition{
+			{DataBase: "2026-02-28", Instituicao: "Avenue", Conta: "1", AtivoID: "ABC", Classe: "stocks", Moeda: "USD", ValorMercado: "100,00", Quantidade: "2", PrecoMedio: "50,00"},
+			{DataBase: "2026-02-28", Instituicao: "Avenue", Conta: "1", AtivoID: "ABC", Classe: "stocks", Moeda: "USD", ValorMercado: "200,00", Quantidade: "2", PrecoMedio: "100,00"},
+		})
+		if len(got) != 1 {
+			t.Fatalf("expected 1 position, got %d", len(got))
+		}
+		if got[0].ValorMercado != "300,00" || got[0].Quantidade != "4" || got[0].PrecoMedio != "75,00" {
+			t.Fatalf("unexpected consolidated values: %+v", got[0])
+		}
+	})
+
+	t.Run("keeps conflicting currency separate", func(t *testing.T) {
+		got := consolidatePositions([]extractedPosition{
+			{DataBase: "2026-02-28", Instituicao: "Avenue", Conta: "1", AtivoID: "ABC", Classe: "stocks", Moeda: "USD", ValorMercado: "100,00"},
+			{DataBase: "2026-02-28", Instituicao: "Avenue", Conta: "1", AtivoID: "ABC", Classe: "stocks", Moeda: "BRL", ValorMercado: "200,00"},
+		})
+		if len(got) != 2 {
+			t.Fatalf("expected 2 positions when currency differs, got %d", len(got))
+		}
+	})
+
+	t.Run("keeps conflicting class separate", func(t *testing.T) {
+		got := consolidatePositions([]extractedPosition{
+			{DataBase: "2026-02-28", Instituicao: "Avenue", Conta: "1", AtivoID: "ABC", Classe: "stocks", Moeda: "USD", ValorMercado: "100,00"},
+			{DataBase: "2026-02-28", Instituicao: "Avenue", Conta: "1", AtivoID: "ABC", Classe: "REITs", Moeda: "USD", ValorMercado: "200,00"},
+		})
+		if len(got) != 2 {
+			t.Fatalf("expected 2 positions when class differs, got %d", len(got))
+		}
+	})
+
+	t.Run("keeps invalid decimal separate", func(t *testing.T) {
+		got := consolidatePositions([]extractedPosition{
+			{DataBase: "2026-02-28", Instituicao: "Avenue", Conta: "1", AtivoID: "ABC", Classe: "stocks", Moeda: "USD", ValorMercado: "100,00"},
+			{DataBase: "2026-02-28", Instituicao: "Avenue", Conta: "1", AtivoID: "ABC", Classe: "stocks", Moeda: "USD", ValorMercado: "invalido"},
+		})
+		if len(got) != 2 {
+			t.Fatalf("expected 2 positions when decimal is invalid, got %d", len(got))
+		}
+	})
+}

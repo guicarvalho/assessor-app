@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math/big"
 	"net/http"
 	"os"
 	"strings"
@@ -33,6 +34,7 @@ const systemPrompt = `Você é um extrator de posições de carteiras de investi
 Extraia todas as posições identificáveis e responda exclusivamente com um objeto JSON no formato:
 {"positions":[{"data_base":"YYYY-MM-DD","instituicao":"","conta":"","ativo_id":"","ativo":"","classe":"","moeda":"BRL","valor_mercado":"0,00","emissor":"","pais":"","quantidade":"","preco_medio":""}]}
 Use strings para todos os campos, separador decimal com vírgula (ex: "1500,50") e data_base no formato YYYY-MM-DD.
+Se o mesmo ativo aparecer em múltiplas linhas na mesma conta (por exemplo, separado por tipo de conta C/O ou frações), consolide somando valor_mercado e quantidade e calculando o preco_medio ponderado.
 As classes válidas são: ações, FIIs, ETFs, ETFs internacionais, CDBs, títulos públicos, fundos, stocks, REITs, bonds, outros.
 Se o PDF estiver ilegível ou não contiver posições identificáveis, retorne {"positions":[]}.`
 
@@ -204,15 +206,16 @@ func (c Client) Extract(ctx context.Context, filename string, pdfData []byte) ([
 		log.Printf("pdfimport: empty positions endpoint=%s filename=%q", endpoint, filename)
 		return nil, ErrUnreadablePDF
 	}
-	log.Printf("pdfimport: extracted positions=%d endpoint=%s filename=%q", len(extracted.Positions), endpoint, filename)
+	consolidated := consolidatePositions(extracted.Positions)
+	log.Printf("pdfimport: extracted positions=%d consolidated=%d endpoint=%s filename=%q", len(extracted.Positions), len(consolidated), endpoint, filename)
 
-	rows := make([][]string, 0, len(extracted.Positions)+1)
+	rows := make([][]string, 0, len(consolidated)+1)
 	rows = append(rows, []string{
 		"data_base", "instituicao", "conta", "ativo_id", "ativo",
 		"classe", "moeda", "valor_mercado", "emissor", "pais",
 		"quantidade", "preco_medio",
 	})
-	for _, p := range extracted.Positions {
+	for _, p := range consolidated {
 		rows = append(rows, []string{
 			p.DataBase,
 			p.Instituicao,
@@ -245,4 +248,126 @@ func truncateForLog(b []byte, limit int) string {
 		return s
 	}
 	return s[:limit] + "..."
+}
+
+func consolidatePositions(positions []extractedPosition) []extractedPosition {
+	result := make([]extractedPosition, 0, len(positions))
+	indexByKey := make(map[string]int, len(positions))
+
+	for _, p := range positions {
+		key := strings.Join([]string{
+			strings.TrimSpace(p.DataBase),
+			strings.TrimSpace(p.Instituicao),
+			strings.TrimSpace(p.Conta),
+			strings.TrimSpace(p.AtivoID),
+		}, "\x00")
+		if strings.TrimSpace(p.AtivoID) == "" {
+			result = append(result, p)
+			continue
+		}
+		idx, exists := indexByKey[key]
+		if !exists {
+			indexByKey[key] = len(result)
+			result = append(result, p)
+			continue
+		}
+
+		merged, ok := mergePositions(result[idx], p)
+		if !ok {
+			result = append(result, p)
+			continue
+		}
+		result[idx] = merged
+	}
+	return result
+}
+
+func mergePositions(a, b extractedPosition) (extractedPosition, bool) {
+	if !strings.EqualFold(strings.TrimSpace(a.Moeda), strings.TrimSpace(b.Moeda)) {
+		return extractedPosition{}, false
+	}
+	if !strings.EqualFold(strings.TrimSpace(a.Classe), strings.TrimSpace(b.Classe)) {
+		return extractedPosition{}, false
+	}
+	valA, okA := parseDecimal(a.ValorMercado)
+	valB, okB := parseDecimal(b.ValorMercado)
+	if !okA || !okB {
+		return extractedPosition{}, false
+	}
+
+	out := a
+	out.ValorMercado = formatDecimal(new(big.Rat).Add(valA, valB), 2, 2)
+
+	qtyA, hasQtyA := parseDecimal(a.Quantidade)
+	qtyB, hasQtyB := parseDecimal(b.Quantidade)
+	avgA, hasAvgA := parseDecimal(a.PrecoMedio)
+	avgB, hasAvgB := parseDecimal(b.PrecoMedio)
+
+	if strings.TrimSpace(a.Quantidade) != "" && !hasQtyA {
+		return extractedPosition{}, false
+	}
+	if strings.TrimSpace(b.Quantidade) != "" && !hasQtyB {
+		return extractedPosition{}, false
+	}
+
+	switch {
+	case hasQtyA && hasQtyB:
+		totalQty := new(big.Rat).Add(qtyA, qtyB)
+		out.Quantidade = formatDecimal(totalQty, 0, 8)
+		if hasAvgA && hasAvgB && totalQty.Sign() > 0 {
+			costA := new(big.Rat).Mul(qtyA, avgA)
+			costB := new(big.Rat).Mul(qtyB, avgB)
+			weighted := new(big.Rat).Quo(new(big.Rat).Add(costA, costB), totalQty)
+			out.PrecoMedio = formatDecimal(weighted, 2, 6)
+		} else if strings.TrimSpace(out.PrecoMedio) == "" {
+			out.PrecoMedio = b.PrecoMedio
+		}
+	case hasQtyB:
+		out.Quantidade = b.Quantidade
+		if strings.TrimSpace(out.PrecoMedio) == "" {
+			out.PrecoMedio = b.PrecoMedio
+		}
+	}
+
+	if strings.TrimSpace(out.Ativo) == "" {
+		out.Ativo = b.Ativo
+	}
+	if strings.TrimSpace(out.Emissor) == "" {
+		out.Emissor = b.Emissor
+	}
+	if strings.TrimSpace(out.Pais) == "" {
+		out.Pais = b.Pais
+	}
+	return out, true
+}
+
+func parseDecimal(raw string) (*big.Rat, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" || strings.HasPrefix(s, "-") {
+		return nil, false
+	}
+	if strings.Count(s, ",") > 1 || strings.Contains(s, ".") {
+		return nil, false
+	}
+	normalized := strings.Replace(s, ",", ".", 1)
+	r, ok := new(big.Rat).SetString(normalized)
+	if !ok || r.Sign() < 0 {
+		return nil, false
+	}
+	return r, true
+}
+
+func formatDecimal(r *big.Rat, minScale, maxScale int) string {
+	s := r.FloatString(maxScale)
+	intPart, fracPart, hasDot := strings.Cut(s, ".")
+	if !hasDot {
+		return intPart
+	}
+	for len(fracPart) > minScale && strings.HasSuffix(fracPart, "0") {
+		fracPart = fracPart[:len(fracPart)-1]
+	}
+	if fracPart == "" {
+		return intPart
+	}
+	return intPart + "," + fracPart
 }
