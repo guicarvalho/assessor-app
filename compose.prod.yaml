@@ -1,0 +1,19 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    expose:
+      - "8080"
+    networks:
+      web:
+        aliases: [assessor-web]
+      private: {}
+
+networks:
+  web:
+    external: true
+    name: vps_web
+  private:
+    external: true
+    name: vps_private
