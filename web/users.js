@@ -40,11 +40,12 @@ function clearMessage() {
   if (node) node.textContent = '';
 }
 
-let currentUser = null;
+let currentUser = window.assessorSession?.get() || null;
 
 async function loadSession() {
   const data = await request('/api/auth/me');
   currentUser = data.user || null;
+  window.assessorSession?.set(currentUser);
   const roleNode = el('user-role');
   if (roleNode && currentUser) {
     roleNode.textContent = roleLabel(currentUser.role);
@@ -241,6 +242,7 @@ el('users-list')?.addEventListener('submit', async (event) => {
 el('refresh-users')?.addEventListener('click', loadUsers);
 
 el('logout-btn')?.addEventListener('click', async () => {
+  window.assessorSession?.clear();
   try {
     await fetch('/api/auth/logout', { method: 'POST' });
   } finally {
@@ -300,4 +302,4 @@ privacyButton?.addEventListener('click', () => {
 });
 updatePrivacyControl();
 
-loadSession().then(loadUsers).catch(e => { const container=el('users-list'); if(container) { container.removeAttribute('aria-busy'); container.textContent=e.message || 'Não foi possível carregar usuários.'; } });
+Promise.all([currentUser ? Promise.resolve() : loadSession(), request('/api/users')]).then(([, data]) => renderUsers(data.users || [])).catch(e => { const container=el('users-list'); if(container) { container.removeAttribute('aria-busy'); container.textContent=e.message || 'Não foi possível carregar usuários.'; } });

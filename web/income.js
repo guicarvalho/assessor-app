@@ -84,8 +84,8 @@ if (typeof document !== 'undefined') {
   function themeControl() { const dark = document.documentElement.dataset.theme === 'dark'; themeButton.setAttribute('aria-pressed', String(dark)); themeButton.innerHTML = `<i data-lucide="${dark ? 'sun' : 'moon'}"></i><span>${dark ? 'Modo claro' : 'Modo noturno'}</span>`; if (window.lucide) lucide.createIcons(); }
   themeButton.addEventListener('click', () => { const dark = document.documentElement.dataset.theme !== 'dark'; document.documentElement.dataset.theme = dark ? 'dark' : 'light'; try { localStorage.setItem('assessor-theme', dark ? 'dark' : 'light'); } catch {} themeControl(); });
   themeControl();
-  el('logout-btn').addEventListener('click', async () => { try { await fetch('/api/auth/logout', { method: 'POST' }); } finally { location.href = '/login'; } });
-  fetch('/api/auth/me').then(r => r.json()).then(data => { if (data.user) { el('user-role').textContent = data.user.role === 'owner' ? 'Proprietário' : 'Gestor'; el('nav-users').hidden = data.user.role !== 'owner'; } }).catch(() => {});
+  el('logout-btn').addEventListener('click', async () => { window.assessorSession?.clear(); try { await fetch('/api/auth/logout', { method: 'POST' }); } finally { location.href = '/login'; } });
+  fetch('/api/auth/me').then(r => r.json()).then(data => window.assessorSession?.set(data.user || null)).catch(() => {});
   if (window.lucide) lucide.createIcons();
   load();
 }

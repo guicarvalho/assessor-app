@@ -246,6 +246,7 @@ function confirmDelete(dateText) {
 async function loadSession() {
   const data = await request('/api/auth/me');
   currentUser = data.user || null;
+  window.assessorSession?.set(currentUser);
   if (!currentUser) return;
   const roleNode = el('user-role');
   if (roleNode) {
@@ -676,6 +677,7 @@ el('status-filters')?.addEventListener('click', (event) => {
 el('refresh-recs')?.addEventListener('click', loadRecommendations);
 
 el('logout-btn')?.addEventListener('click', async () => {
+  window.assessorSession?.clear();
   try {
     await fetch('/api/auth/logout', { method: 'POST' });
   } finally {
