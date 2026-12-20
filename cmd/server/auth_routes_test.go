@@ -87,6 +87,8 @@ func makeStubWebDir(t *testing.T) string {
 		"index.html":           "<html>index</html>",
 		"positions.html":       "<html>positions</html>",
 		"recommendations.html": "<html>recommendations</html>",
+		"income.html":          "<html>income</html>",
+		"income.js":            "console.log(1)",
 		"movements.html":       "<html>movements</html>",
 		"login.html":           "<html>login</html>",
 		"users.html":           "<html>users</html>",
@@ -230,7 +232,7 @@ func TestAccessMatrix(t *testing.T) {
 	})
 
 	t.Run("unauthenticated protected routes redirect or return 401", func(t *testing.T) {
-		redirects := []string{"/", "/index.html", "/positions", "/positions.html", "/recommendations", "/recommendations.html", "/movements", "/movements.html", "/users", "/users.html", "/carteira.csv"}
+		redirects := []string{"/", "/index.html", "/positions", "/positions.html", "/recommendations", "/recommendations.html", "/movements", "/movements.html", "/income", "/income.html", "/users", "/users.html", "/carteira.csv"}
 		for _, path := range redirects {
 			w := doReq(http.MethodGet, path, "", "")
 			if w.Code != http.StatusFound || w.Header().Get("Location") != "/login" {
@@ -244,6 +246,7 @@ func TestAccessMatrix(t *testing.T) {
 			{http.MethodGet, "/app.js"},
 			{http.MethodGet, "/recommendations.js"},
 			{http.MethodGet, "/movements.js"},
+			{http.MethodGet, "/income.js"},
 			{http.MethodGet, "/users.js"},
 			{http.MethodGet, "/api/auth/me"},
 			{http.MethodGet, "/api/portfolio"},
@@ -278,7 +281,7 @@ func TestAccessMatrix(t *testing.T) {
 	})
 
 	t.Run("manager allowed on read and recommendations routes and denied 403 on owner routes", func(t *testing.T) {
-		allowed := []string{"/", "/index.html", "/positions", "/positions.html", "/recommendations", "/recommendations.html", "/movements", "/movements.html", "/app.js", "/recommendations.js", "/movements.js", "/api/auth/me", "/api/recommendations", "/api/movements"}
+		allowed := []string{"/", "/index.html", "/positions", "/positions.html", "/recommendations", "/recommendations.html", "/movements", "/movements.html", "/income", "/income.html", "/app.js", "/recommendations.js", "/movements.js", "/income.js", "/api/auth/me", "/api/recommendations", "/api/movements"}
 		for _, path := range allowed {
 			w := doReq(http.MethodGet, path, "manager-tok", "")
 			if w.Code != http.StatusOK {
@@ -326,7 +329,7 @@ func TestAccessMatrix(t *testing.T) {
 	})
 
 	t.Run("owner allowed on owner and recommendations routes", func(t *testing.T) {
-		allowed := []string{"/", "/index.html", "/positions", "/positions.html", "/recommendations", "/recommendations.html", "/movements", "/movements.html", "/app.js", "/recommendations.js", "/movements.js", "/carteira.csv", "/users", "/users.html", "/users.js", "/api/auth/me", "/api/recommendations", "/api/movements", "/api/users"}
+		allowed := []string{"/", "/index.html", "/positions", "/positions.html", "/recommendations", "/recommendations.html", "/movements", "/movements.html", "/income", "/income.html", "/app.js", "/recommendations.js", "/movements.js", "/income.js", "/carteira.csv", "/users", "/users.html", "/users.js", "/api/auth/me", "/api/recommendations", "/api/movements", "/api/users"}
 		for _, path := range allowed {
 			w := doReq(http.MethodGet, path, "owner-tok", "")
 			if w.Code != http.StatusOK {

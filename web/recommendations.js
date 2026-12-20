@@ -610,6 +610,7 @@ async function loadRecommendations() {
   const seq = ++loadSeq;
   const container = el('recs-list');
   const qs = currentFilter ? `?status=${encodeURIComponent(currentFilter)}` : '';
+  container?.setAttribute('aria-busy', 'true');
   try {
     const data = await request(`/api/recommendations${qs}`);
     if (seq !== loadSeq) return;
@@ -622,7 +623,7 @@ async function loadRecommendations() {
       p.setAttribute('role', 'alert');
       container.appendChild(p);
     }
-  }
+  } finally { if (seq === loadSeq) container?.removeAttribute('aria-busy'); }
 }
 
 el('add-item-btn')?.addEventListener('click', () => addItemRow());
@@ -747,6 +748,7 @@ loadSession().then(loadRecommendations).catch((e) => {
   showMessage(msg, true);
   const container = el('recs-list');
   if (container) {
+    container.removeAttribute('aria-busy');
     container.textContent = '';
     const p = makeEl('p', 'alert', msg);
     p.setAttribute('role', 'alert');

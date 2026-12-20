@@ -224,13 +224,14 @@ async function historyChart(date='') {
   const target=el('history-chart');
   if(!target)return;
   const requestId=++historyRequest;
+  target.setAttribute('aria-busy','true');
   try {
     const result=await request('/api/portfolio/history'+(date?`?to=${encodeURIComponent(date)}`:''));
     if(requestId!==historyRequest)return;
     renderHistoryChart(result);
   } catch(e) {
     if(requestId===historyRequest)target.innerHTML=`<p class="chart-empty">${safe(e.message)}</p>`;
-  }
+  } finally { if(requestId===historyRequest)target.removeAttribute('aria-busy'); }
 }
 function renderHistoryChart(points) {
   lastHistoryPoints=points;
@@ -333,12 +334,17 @@ function renderPortfolioView({data:d,data_base,warnings}) {
   try { renderInstitutionChart(d); } catch(e) { /* falha de gráfico não pode impedir o mascaramento */ }
   try { if(el('groups') && el('allocation-bar')) renderAllocationChart(classes); } catch(e) { /* idem */ }
 }
+let portfolioRequest=0;
 async function portfolio() {
   if(!el('summary') && !el('positions-content')) return;
+  const requestId=++portfolioRequest;
+  const loadingAreas=['summary','allocation-bar','groups','institution-chart','positions-content'].map(el).filter(Boolean);
+  loadingAreas.forEach(node=>node.setAttribute('aria-busy','true'));
   try {
     if(el('message')) el('message').textContent = '';
     const date = el('date').value;
     const r = await request('/api/portfolio' + (date ? `?date=${encodeURIComponent(date)}` : ''));
+    if(requestId!==portfolioRequest)return;
     if (r.status === 'not_found' || !r.data) {
       lastPortfolioView = null;
       const empty = date ? 'Não há carteira registrada nesta data.' : (currentUser?.role === 'owner' ? 'Nenhuma carteira confirmada. Importe um arquivo para começar.' : 'Nenhuma carteira confirmada ainda.');
@@ -353,7 +359,8 @@ async function portfolio() {
     const d = r.data;
     lastPortfolioView = {data:d, data_base:r.data_base, warnings:r.warnings};
     renderPortfolioView(lastPortfolioView);
-  } catch(e) { error(e); }
+  } catch(e) { if(requestId===portfolioRequest) { error(e); if(!lastPortfolioView) loadingAreas.forEach(node=>{node.textContent='';}); } }
+  finally { if(requestId===portfolioRequest) loadingAreas.forEach(node=>node.removeAttribute('aria-busy')); }
 }
 const importPanel=el('import-section');
 const importForm=el('import-form');
@@ -375,7 +382,7 @@ el('cancel').onclick=async()=>{try{if(d.token)await request(`/api/import/${encod
 }catch(e){if(loading)loading.hidden=true;el('import-section')?.classList.remove('is-processing');if(stepOne)stepOne.hidden=false;error(e);}}
 );
 function notify(message){const node=el('message');if(!node)return;node.innerHTML=`<p class="toast-success" role="status"><i data-lucide="circle-check"></i>${safe(message)}</p>`;icons();window.setTimeout(()=>{if(node.textContent.includes(message))node.textContent='';},4500);}
-el('date')?.addEventListener('change',()=>{portfolio();historyChart(el('date').value);}); el('refresh')?.addEventListener('click',()=>{portfolio();historyChart(el('date')?.value||'');}); loadSession().then(() => { dates().catch(error); portfolio(); historyChart(el('date')?.value||''); });
+el('date')?.addEventListener('change',()=>{portfolio();historyChart(el('date').value);}); el('refresh')?.addEventListener('click',()=>{portfolio();historyChart(el('date')?.value||'');}); loadSession().then(() => { dates().catch(error); portfolio(); historyChart(el('date')?.value||''); }).catch(e=>{ document.querySelectorAll('[aria-busy=true]').forEach(node=>{node.removeAttribute('aria-busy');node.textContent='';}); error(e); });
 document.addEventListener('click',e=>{const open=document.querySelector('.summary-alerts[open]');if(open&&!e.target.closest('.summary-alerts, .summary-alerts-pop'))open.removeAttribute('open');});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelector('.summary-alerts[open]')?.removeAttribute('open');});
 

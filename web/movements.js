@@ -297,6 +297,8 @@ async function loadMovements() {
     return;
   }
 
+  container?.setAttribute('aria-busy', 'true');
+  el('mov-income-total')?.setAttribute('aria-busy', 'true');
   try {
     const data = await request(`/api/movements${qs}`);
     if (seq !== loadSeq) return;
@@ -313,7 +315,7 @@ async function loadMovements() {
       p.setAttribute('role', 'alert');
       container.appendChild(p);
     }
-  }
+  } finally { if (seq === loadSeq) { container?.removeAttribute('aria-busy'); el('mov-income-total')?.removeAttribute('aria-busy'); } }
 }
 
 function clearPreview() {
@@ -618,8 +620,10 @@ loadSession().then(loadMovements).catch((e) => {
   if (e?.message === 'Sessão expirada.') return;
   const msg = e?.message || 'Não foi possível carregar a sessão.';
   showMessage(msg, true);
+  el('mov-income-total')?.removeAttribute('aria-busy');
   const container = el('mov-content');
   if (container) {
+    container.removeAttribute('aria-busy');
     container.textContent = '';
     const p = makeEl('p', 'alert', msg);
     p.setAttribute('role', 'alert');

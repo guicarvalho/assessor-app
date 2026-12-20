@@ -105,12 +105,13 @@ function renderUsers(users) {
 
 async function loadUsers() {
   const container = el('users-list');
+  container?.setAttribute('aria-busy', 'true');
   try {
     const data = await request('/api/users');
     renderUsers(data.users || []);
   } catch (e) {
     if (container) container.innerHTML = `<p class="alert" role="alert">${safe(e.message)}</p>`;
-  }
+  } finally { container?.removeAttribute('aria-busy'); }
 }
 
 el('create-user-form')?.addEventListener('submit', async (event) => {
@@ -283,4 +284,4 @@ themeButton?.addEventListener('click', () => {
   applyTheme(nextDark);
 });
 
-loadSession().then(loadUsers).catch(() => {});
+loadSession().then(loadUsers).catch(e => { const container=el('users-list'); if(container) { container.removeAttribute('aria-busy'); container.textContent=e.message || 'Não foi possível carregar usuários.'; } });
