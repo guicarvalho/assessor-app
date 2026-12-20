@@ -284,4 +284,20 @@ themeButton?.addEventListener('click', () => {
   applyTheme(nextDark);
 });
 
+const privacyButton = el('privacy-toggle');
+let privacyOn = false;
+try { privacyOn = localStorage.getItem('assessor-privacy') === '1'; } catch {}
+function updatePrivacyControl() {
+  if (!privacyButton) return;
+  privacyButton.setAttribute('aria-pressed', String(privacyOn));
+  privacyButton.innerHTML = `<i data-lucide="${privacyOn ? 'eye-off' : 'eye'}"></i><span>${privacyOn ? 'Privacidade ativa' : 'Modo privacidade'}</span>`;
+  icons();
+}
+privacyButton?.addEventListener('click', () => {
+  privacyOn = !privacyOn;
+  try { if (privacyOn) localStorage.setItem('assessor-privacy', '1'); else localStorage.removeItem('assessor-privacy'); } catch {}
+  updatePrivacyControl();
+});
+updatePrivacyControl();
+
 loadSession().then(loadUsers).catch(e => { const container=el('users-list'); if(container) { container.removeAttribute('aria-busy'); container.textContent=e.message || 'Não foi possível carregar usuários.'; } });

@@ -77,11 +77,13 @@ if (typeof document !== 'undefined') {
   el('income-filters').addEventListener('submit', e => { e.preventDefault(); selectedMonth = ''; page = 1; load(); });
   el('clear').addEventListener('click', () => { el('income-filters').reset(); selectedMonth = ''; page = 1; load(); });
   const privacyButton = el('privacy-toggle');
-  function privacyControl() { privacyButton.setAttribute('aria-pressed', String(privacy)); privacyButton.querySelector('span').textContent = privacy ? 'Privacidade ativa' : 'Modo privacidade'; }
+  function privacyControl() { privacyButton.setAttribute('aria-pressed', String(privacy)); privacyButton.setAttribute('aria-label', 'Modo privacidade'); privacyButton.innerHTML = `<i data-lucide="${privacy ? 'eye-off' : 'eye'}"></i><span>${privacy ? 'Privacidade ativa' : 'Modo privacidade'}</span>`; if (window.lucide) lucide.createIcons(); }
   privacyButton.addEventListener('click', () => { privacy = !privacy; try { if (privacy) localStorage.setItem('assessor-privacy', '1'); else localStorage.removeItem('assessor-privacy'); } catch {} privacyControl(); render(); });
   privacyControl();
   const themeButton = el('theme-toggle');
-  themeButton.addEventListener('click', () => { const dark = document.documentElement.dataset.theme !== 'dark'; document.documentElement.dataset.theme = dark ? 'dark' : 'light'; themeButton.setAttribute('aria-pressed', String(dark)); try { localStorage.setItem('assessor-theme', dark ? 'dark' : 'light'); } catch {} });
+  function themeControl() { const dark = document.documentElement.dataset.theme === 'dark'; themeButton.setAttribute('aria-pressed', String(dark)); themeButton.innerHTML = `<i data-lucide="${dark ? 'sun' : 'moon'}"></i><span>${dark ? 'Modo claro' : 'Modo noturno'}</span>`; if (window.lucide) lucide.createIcons(); }
+  themeButton.addEventListener('click', () => { const dark = document.documentElement.dataset.theme !== 'dark'; document.documentElement.dataset.theme = dark ? 'dark' : 'light'; try { localStorage.setItem('assessor-theme', dark ? 'dark' : 'light'); } catch {} themeControl(); });
+  themeControl();
   el('logout-btn').addEventListener('click', async () => { try { await fetch('/api/auth/logout', { method: 'POST' }); } finally { location.href = '/login'; } });
   fetch('/api/auth/me').then(r => r.json()).then(data => { if (data.user) { el('user-role').textContent = data.user.role === 'owner' ? 'Proprietário' : 'Gestor'; el('nav-users').hidden = data.user.role !== 'owner'; } }).catch(() => {});
   if (window.lucide) lucide.createIcons();
