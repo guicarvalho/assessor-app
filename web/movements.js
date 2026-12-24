@@ -12,7 +12,7 @@ const EVENT_LABELS = {
   income: 'Provento',
 };
 
-const EVENT_ORDER = ['buy', 'sell', 'income'];
+
 
 const PRIVACY_KEY = 'assessor-privacy';
 const THEME_KEY = 'assessor-theme';
@@ -27,6 +27,9 @@ let lastIncomeTotal = '0.00';
 let pendingPreview = null;
 let loadSeq = 0;
 let isBusyImport = false;
+const PAGE_SIZE = 10;
+let page = 1;
+let lastPageCount = 1;
 
 function makeEl(tag, className, text) {
   const node = document.createElement(tag);
@@ -119,19 +122,7 @@ function clearMessage() {
   if (importMsg) importMsg.textContent = '';
 }
 
-function setWizardStep(step) {
-  const s1 = document.querySelector('[data-mov-step-indicator="1"]');
-  const s2 = document.querySelector('[data-mov-step-indicator="2"]');
-  if (step === 2) {
-    s1?.classList.remove('current');
-    s1?.classList.add('complete');
-    s2?.classList.add('current');
-  } else {
-    s1?.classList.add('current');
-    s1?.classList.remove('complete');
-    s2?.classList.remove('current');
-  }
-}
+const wizard = createImportWizard(el('mov-import-section'), 'Revisar movimentações');
 
 function showImportWizard() {
   const view = el('movements-view');
@@ -144,30 +135,19 @@ function showImportWizard() {
   section.classList.remove('is-processing');
   if (stepOne) stepOne.hidden = false;
   if (loadingNode) loadingNode.hidden = true;
-  setWizardStep(1);
+  wizard.setStep(1);
   clearPreview();
   clearMessage();
-  section.scrollIntoView({ behavior: 'smooth', block: 'start' });
   el('mov-file')?.focus();
 }
 
 function closeImportWizard() {
-  const view = el('movements-view');
-  const section = el('mov-import-section');
-  const loadingNode = el('mov-import-loading');
-  if (!section) return;
-  if (pendingPreview?.token) {
-    const token = pendingPreview.token;
-    fetch(`/api/movements/import/${encodeURIComponent(token)}`, { method: 'DELETE' }).catch(() => {});
-  }
-  section.hidden = true;
-  section.classList.remove('is-processing');
-  if (view) view.hidden = false;
-  if (loadingNode) loadingNode.hidden = true;
-  setWizardStep(1);
+  el('mov-import-section').hidden = true;
+  el('movements-view').hidden = false;
   clearPreview();
-  el('mov-import-form')?.reset();
+  el('mov-import-form').reset();
   clearMessage();
+  el('open-mov-import').focus();
 }
 
 async function loadSession() {
@@ -203,69 +183,108 @@ function renderIncomeCard() {
   const metaNode = el('mov-income-meta');
   if (totalNode) totalNode.textContent = formatBRL(lastIncomeTotal);
   if (metaNode) {
-    const count = lastMovements.length;
-    const incomeCount = lastMovements.filter((m) => m.event_type === 'income').length;
-    if (count === 0) {
+    const from = el('filter-from').value;
+    const to = el('filter-to').value;
+    if (!lastMovements.length) {
       metaNode.textContent = 'Nenhuma movimentação no recorte selecionado.';
     } else {
-      const movLabel = count === 1 ? 'movimentação exibida' : 'movimentações exibidas';
-      const incLabel = incomeCount === 1 ? 'provento' : 'proventos';
-      metaNode.textContent = `${count} ${movLabel} (${incomeCount} ${incLabel} no recorte).`;
+      if (from && to && from.slice(0, 7) === to.slice(0, 7)) {
+        const date = new Date(to + 'T12:00:00Z');
+        const period = date.toLocaleDateString('pt-BR', {day:'numeric', month:'long', year:'numeric', timeZone:'UTC'});
+        metaNode.textContent = from === to ? period : Number(from.slice(-2)) + ' a ' + period;
+        return;
+      }
+      const start = from ? 'De ' + formatDateBR(from) : '';
+      const end = to ? 'até ' + formatDateBR(to) : '';
+      metaNode.textContent = [start, end].filter(Boolean).join(' ') || 'Todo o histórico';
     }
   }
 }
 
-function renderMovementsTable() {
+function renderMovements() {
   const container = el('mov-content');
+  const countNode = el('mov-count');
+  const pagination = el('mov-pagination');
   if (!container) return;
   container.textContent = '';
 
+  if (countNode) {
+    countNode.textContent = lastMovements.length
+      ? `${lastMovements.length} ${lastMovements.length === 1 ? 'registro' : 'registros'}`
+      : '';
+  }
+
   if (!lastMovements.length) {
+    if (pagination) pagination.hidden = true;
     container.appendChild(makeEl('p', 'rec-empty', 'Nenhuma movimentação encontrada para os filtros selecionados.'));
     return;
   }
 
-  const wrap = makeEl('div', 'table-wrap');
-  const table = document.createElement('table');
-  const thead = document.createElement('thead');
-  const headRow = document.createElement('tr');
-  for (const col of ['Data', 'Tipo', 'Ativo / Produto', 'Quantidade', 'Preço unitário', 'Valor da operação', 'Instituição']) {
-    headRow.appendChild(makeEl('th', '', col));
-  }
-  thead.appendChild(headRow);
-  table.appendChild(thead);
+  const pageCount = Math.max(1, Math.ceil(lastMovements.length / PAGE_SIZE));
+  lastPageCount = pageCount;
+  page = Math.min(page, pageCount);
+  const startIdx = (page - 1) * PAGE_SIZE;
+  const endIdx = Math.min(startIdx + PAGE_SIZE, lastMovements.length);
+  const pageItems = lastMovements.slice(startIdx, endIdx);
 
-  const tbody = document.createElement('tbody');
-  for (const m of lastMovements) {
-    const tr = document.createElement('tr');
-
-    tr.appendChild(makeEl('td', '', formatDateBR(m.movement_date)));
-
-    const typeTd = document.createElement('td');
-    const eventBadge = makeEl('span', `mov-event-badge event-${m.event_type}`, EVENT_LABELS[m.event_type] || m.event_type);
-    typeTd.appendChild(eventBadge);
-    if (m.movement_type) {
-      typeTd.appendChild(makeEl('span', 'mov-cell-sub', m.movement_type));
+  if (pagination) {
+    pagination.hidden = pageCount <= 1;
+    el('mov-first').disabled = page === 1;
+    el('mov-prev').disabled = page === 1;
+    el('mov-next').disabled = page === pageCount;
+    el('mov-last').disabled = page === pageCount;
+    el('mov-page').textContent = `${startIdx + 1}–${endIdx} de ${lastMovements.length}`;
+    const pagesWrap = el('mov-pages');
+    if (pagesWrap) {
+      pagesWrap.replaceChildren();
+      const firstPage = Math.max(1, Math.min(page - 1, pageCount - 2));
+      const lastPage = Math.min(pageCount, firstPage + 2);
+      for (let p = firstPage; p <= lastPage; p++) {
+        const btn = makeEl('button', p === page ? 'sel' : '', String(p));
+        btn.type = 'button';
+        btn.setAttribute('aria-label', `Página ${p}`);
+        if (p === page) btn.setAttribute('aria-current', 'page');
+        btn.addEventListener('click', () => { if (page !== p) { page = p; renderMovements(); } });
+        pagesWrap.append(btn);
+      }
     }
-    tr.appendChild(typeTd);
-
-    const productTd = document.createElement('td');
-    productTd.appendChild(makeEl('strong', '', m.ticker || m.product));
-    if (m.product && m.product !== m.ticker) {
-      productTd.appendChild(makeEl('span', 'mov-cell-sub', m.product));
-    }
-    tr.appendChild(productTd);
-
-    tr.appendChild(makeEl('td', '', formatQuantity(m.quantity)));
-    tr.appendChild(makeEl('td', '', m.unit_price !== null && m.unit_price !== undefined ? formatBRL(m.unit_price) : '—'));
-    tr.appendChild(makeEl('td', '', formatBRL(m.operation_value)));
-    tr.appendChild(makeEl('td', '', m.institution || '—'));
-
-    tbody.appendChild(tr);
   }
-  table.appendChild(tbody);
-  wrap.appendChild(table);
-  container.appendChild(wrap);
+
+  for (const m of pageItems) {
+    const item = makeEl('details', 'movement');
+    const summary = makeEl('summary');
+    const kind = m.event_type === 'buy' ? 'buy' : m.event_type === 'sell' ? 'sell' : 'income';
+    const badgeIcon = kind === 'buy' ? 'arrow-up-right' : kind === 'sell' ? 'arrow-down-right' : 'coins';
+    const badge = makeEl('span', `mov-badge mov-badge-${kind}`);
+    badge.setAttribute('aria-hidden', 'true');
+    badge.appendChild(makeIcon(badgeIcon));
+
+    const asset = makeEl('div', 'mov-main');
+    const titleRow = makeEl('div', 'mov-title-row');
+    titleRow.appendChild(makeEl('strong', '', m.ticker || m.product));
+    const event = m.movement_type === 'Juros Sobre Capital Próprio' ? 'JCP' : m.movement_type || EVENT_LABELS[m.event_type] || m.event_type;
+    titleRow.appendChild(makeEl('span', `mov-tag mov-tag-${kind}`, event));
+    asset.append(titleRow, makeEl('small', '', formatDateBR(m.movement_date)));
+
+    const value = makeEl('div', 'mov-amount');
+    value.appendChild(makeEl('strong', '', formatBRL(m.operation_value)));
+    const description = m.event_type === 'income' ? m.institution : formatQuantity(m.quantity) + (Number(m.quantity) === 1 ? ' unidade' : ' unidades');
+    value.appendChild(makeEl('small', '', description || '—'));
+    summary.append(badge, asset, value, makeIcon('chevron-down'));
+    const detail = makeEl('dl');
+    for (const [name, text] of [
+      ['Produto', m.product],
+      ['Tipo', EVENT_LABELS[m.event_type]],
+      ['Instituição', m.institution],
+      ['Quantidade', formatQuantity(m.quantity)],
+      ['Preço unitário', m.unit_price == null ? '—' : formatBRL(m.unit_price)]
+    ]) {
+      detail.append(makeEl('dt', '', name), makeEl('dd', '', text || '—'));
+    }
+    item.append(summary, detail);
+    container.appendChild(item);
+  }
+  icons();
 }
 
 function buildFilterQuery() {
@@ -288,7 +307,6 @@ function buildFilterQuery() {
 }
 
 async function loadMovements() {
-  const seq = ++loadSeq;
   const container = el('mov-content');
   let qs = '';
   try {
@@ -298,6 +316,7 @@ async function loadMovements() {
     return;
   }
 
+  const seq = ++loadSeq;
   container?.setAttribute('aria-busy', 'true');
   el('mov-income-total')?.setAttribute('aria-busy', 'true');
   try {
@@ -305,9 +324,16 @@ async function loadMovements() {
     if (seq !== loadSeq) return;
     lastMovements = Array.isArray(data.movements) ? data.movements : [];
     lastIncomeTotal = data.income_total_brl || '0.00';
+    const filters = new URLSearchParams(qs);
+    const incomeFilters = new URLSearchParams({
+      from: filters.get('from') || '',
+      to: filters.get('to') || '',
+      asset: filters.get('asset') || ''
+    });
+    document.querySelector('.income-link').href = '/income?' + incomeFilters;
     populateTickers(data.tickers);
     renderIncomeCard();
-    renderMovementsTable();
+    renderMovements();
   } catch (e) {
     if (seq !== loadSeq) return;
     if (container) {
@@ -316,7 +342,12 @@ async function loadMovements() {
       p.setAttribute('role', 'alert');
       container.appendChild(p);
     }
-  } finally { if (seq === loadSeq) { container?.removeAttribute('aria-busy'); el('mov-income-total')?.removeAttribute('aria-busy'); } }
+  } finally {
+    if (seq === loadSeq) {
+      container?.removeAttribute('aria-busy');
+      el('mov-income-total')?.removeAttribute('aria-busy');
+    }
+  }
 }
 
 function clearPreview() {
@@ -342,75 +373,48 @@ function renderPreview() {
   const newCount = Number(summary.new_count || 0);
   const dupCount = Number(summary.duplicate_count || 0);
   const unsupCount = Number(summary.unsupported_count || 0);
-  const totalsByType = summary.totals_by_type || {};
-
   const heading = makeEl('div', 'review-heading');
-  heading.appendChild(makeEl('h3', '', 'Prévia da importação'));
-  heading.appendChild(makeEl('p', '', 'Confira os contadores e totais por tipo dos registros novos antes de gravar.'));
+  heading.appendChild(makeEl('h3', '', el('mov-file').files[0].name));
   previewNode.appendChild(heading);
 
-  const statsGrid = makeEl('div', 'mov-summary-grid');
-  const stats = [
-    ['Novos registros', newCount, 'is-new'],
-    ['Duplicados ignorados', dupCount, ''],
-    ['Não suportados ignorados', unsupCount, ''],
-  ];
-  for (const [label, value, cls] of stats) {
-    const card = makeEl('div', `mov-summary-stat${cls ? ` ${cls}` : ''}`);
-    card.appendChild(makeEl('span', '', label));
-    card.appendChild(makeEl('strong', '', String(value)));
-    statsGrid.appendChild(card);
+  for (const [label, hint, count] of [
+    ['Novas movimentações', 'Prontas para importar', newCount],
+    ['Duplicadas', 'Serão ignoradas', dupCount],
+    ...(unsupCount ? [['Não suportadas', 'Serão ignoradas', unsupCount]] : [])
+  ]) {
+    const row = makeEl('div', 'review-stat');
+    const caption = makeEl('div');
+    caption.append(makeEl('b', '', label), makeEl('small', '', hint));
+    row.append(caption, makeEl('strong', '', String(count)));
+    previewNode.appendChild(row);
   }
-  previewNode.appendChild(statsGrid);
-
-  const totalsBox = makeEl('div', 'review-totals');
-  const totalsHead = makeEl('div', 'totals-heading');
-  totalsHead.appendChild(makeIcon('calculator'));
-  const totalsText = makeEl('div');
-  totalsText.appendChild(makeEl('strong', '', 'Totais dos registros novos por tipo'));
-  totalsText.appendChild(makeEl('span', '', 'Valores líquidos conforme a planilha da B3.'));
-  totalsHead.appendChild(totalsText);
-  totalsBox.appendChild(totalsHead);
-
-  const totalsList = makeEl('div', 'totals-list');
-  for (const key of EVENT_ORDER) {
-    const item = totalsByType[key] || { count: 0, total_brl: '0.00' };
-    const row = makeEl('div', 'total-row');
-    const labelSpan = makeEl('span', '', EVENT_LABELS[key] || key);
-    labelSpan.appendChild(makeEl('small', '', ` (${item.count || 0})`));
-    row.append(labelSpan, makeEl('b', '', formatBRL(item.total_brl || '0.00')));
-    totalsList.appendChild(row);
-  }
-  totalsBox.appendChild(totalsList);
-  previewNode.appendChild(totalsBox);
 
   if (newCount === 0) {
-    previewNode.appendChild(makeEl('p', 'alert', 'Nenhum registro novo encontrado nesta planilha. Você pode cancelar a prévia.'));
+    previewNode.appendChild(makeEl('p', 'alert', 'Nenhum registro novo. Volte para escolher outra planilha.'));
   }
 
-  const actions = makeEl('div', 'actions');
+  const actions = makeEl('div', 'wizard-actions');
   const confirmBtn = makeEl('button', '', '');
   confirmBtn.id = 'mov-confirm-btn';
   confirmBtn.type = 'button';
-  confirmBtn.disabled = newCount === 0 || isBusyImport;
+  confirmBtn.disabled = !pendingPreview.token || newCount === 0 || isBusyImport;
   if (isBusyImport) {
     const spinner = makeEl('span', 'spinner small');
     spinner.setAttribute('aria-hidden', 'true');
     confirmBtn.appendChild(spinner);
     confirmBtn.appendChild(document.createTextNode('Salvando…'));
   } else {
-    confirmBtn.appendChild(makeIcon('check'));
-    confirmBtn.appendChild(document.createTextNode('Confirmar importação'));
+    confirmBtn.appendChild(document.createTextNode('Salvar movimentações'));
   }
   confirmBtn.addEventListener('click', confirmImport);
 
-  const cancelBtn = makeEl('button', 'secondary', 'Voltar');
+  const cancelBtn = makeEl('button', 'secondary', 'Cancelar');
   cancelBtn.id = 'mov-cancel-btn';
   cancelBtn.type = 'button';
   cancelBtn.disabled = isBusyImport;
   cancelBtn.addEventListener('click', cancelImport);
 
-  actions.append(confirmBtn, cancelBtn);
+  actions.append(cancelBtn, confirmBtn);
   previewNode.appendChild(actions);
 
   previewNode.hidden = false;
@@ -418,7 +422,7 @@ function renderPreview() {
 }
 
 async function confirmImport() {
-  if (!pendingPreview || isBusyImport) return;
+  if (!pendingPreview?.token || !pendingPreview.summary?.new_count || isBusyImport) return;
   clearMessage();
   isBusyImport = true;
   renderPreview();
@@ -437,7 +441,7 @@ async function confirmImport() {
       clearPreview();
       const stepOne = el('mov-wizard-step-1');
       if (stepOne) stepOne.hidden = false;
-      setWizardStep(1);
+      wizard.setStep(1);
     }
     showMessage(e.message, true);
   } finally {
@@ -450,27 +454,23 @@ async function cancelImport() {
   if (!pendingPreview || isBusyImport) return;
   clearMessage();
   isBusyImport = true;
-  renderPreview();
+  el('mov-confirm-btn').disabled = true;
+  el('mov-cancel-btn').disabled = true;
   try {
     const token = pendingPreview.token;
-    await request(`/api/movements/import/${encodeURIComponent(token)}`, {
+    if (token) await request(`/api/movements/import/${encodeURIComponent(token)}`, {
       method: 'DELETE',
     });
-    clearPreview();
-    el('mov-import-form')?.reset();
-    const stepOne = el('mov-wizard-step-1');
-    if (stepOne) stepOne.hidden = false;
-    setWizardStep(1);
   } catch (e) {
-    clearPreview();
-    const stepOne = el('mov-wizard-step-1');
-    if (stepOne) stepOne.hidden = false;
-    setWizardStep(1);
-    showMessage(e.message, true);
+    if (e.status !== 404) {
+      showMessage(e.message, true);
+      return;
+    }
   } finally {
     isBusyImport = false;
     if (pendingPreview) renderPreview();
   }
+  closeImportWizard();
 }
 
 el('open-mov-import')?.addEventListener('click', (event) => {
@@ -478,7 +478,7 @@ el('open-mov-import')?.addEventListener('click', (event) => {
   showImportWizard();
 });
 
-el('close-mov-import')?.addEventListener('click', closeImportWizard);
+wizard.cancel.addEventListener('click', closeImportWizard);
 
 el('mov-import-form')?.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -515,7 +515,7 @@ el('mov-import-form')?.addEventListener('submit', async (event) => {
     });
     pendingPreview = data;
     isBusyImport = false;
-    setWizardStep(2);
+    wizard.setStep(2);
     renderPreview();
   } catch (e) {
     if (stepOne) stepOne.hidden = false;
@@ -528,22 +528,19 @@ el('mov-import-form')?.addEventListener('submit', async (event) => {
   }
 });
 
+el('mov-first')?.addEventListener('click', () => { if (page > 1) { page = 1; renderMovements(); } });
+el('mov-prev')?.addEventListener('click', () => { if (page > 1) { page--; renderMovements(); } });
+el('mov-next')?.addEventListener('click', () => { if (page < lastPageCount) { page++; renderMovements(); } });
+el('mov-last')?.addEventListener('click', () => { if (page < lastPageCount) { page = lastPageCount; renderMovements(); } });
+
 el('mov-filters')?.addEventListener('submit', (event) => {
   event.preventDefault();
   clearMessage();
+  page = 1;
   loadMovements();
 });
 
-el('filter-clear')?.addEventListener('click', () => {
-  el('mov-filters')?.reset();
-  clearMessage();
-  loadMovements();
-});
-
-el('refresh-movements')?.addEventListener('click', () => {
-  clearMessage();
-  loadMovements();
-});
+window.assessorFilters(el('mov-filters'), el('filter-from'), el('filter-to'));
 
 el('logout-btn')?.addEventListener('click', async () => {
   window.assessorSession?.clear();
@@ -573,9 +570,6 @@ function updateThemeControl() {
   if (meta) meta.setAttribute('content', dark ? '#151813' : '#f6f7f4');
   if (!themeButton) return;
   themeButton.setAttribute('aria-pressed', String(dark));
-  themeButton.textContent = '';
-  themeButton.appendChild(makeIcon(dark ? 'sun' : 'moon'));
-  themeButton.appendChild(makeEl('span', '', dark ? 'Modo claro' : 'Modo noturno'));
   icons();
 }
 function applyTheme(dark) {
@@ -595,11 +589,6 @@ const privacyButton = el('privacy-toggle');
 function updatePrivacyControl() {
   if (!privacyButton) return;
   privacyButton.setAttribute('aria-pressed', String(privacyOn));
-  privacyButton.setAttribute('aria-label', 'Modo privacidade');
-  privacyButton.textContent = '';
-  privacyButton.appendChild(makeIcon(privacyOn ? 'eye-off' : 'eye'));
-  privacyButton.appendChild(makeEl('span', '', privacyOn ? 'Privacidade ativa' : 'Modo privacidade'));
-  icons();
 }
 privacyButton?.addEventListener('click', () => {
   privacyOn = !privacyOn;
@@ -609,8 +598,7 @@ privacyButton?.addEventListener('click', () => {
   } catch {}
   updatePrivacyControl();
   renderIncomeCard();
-  renderMovementsTable();
-  if (pendingPreview) renderPreview();
+  renderMovements();
 });
 updatePrivacyControl();
 if (privacyOn) {

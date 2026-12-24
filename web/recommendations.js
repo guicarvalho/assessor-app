@@ -218,7 +218,10 @@ function renumberItemLegends() {
   const rows = document.querySelectorAll('#rec-items-container fieldset.rec-item-row');
   rows.forEach((row, idx) => {
     const legend = row.querySelector('legend');
-    if (legend) legend.textContent = `Item ${idx + 1}`;
+    if (legend) legend.textContent = `Ativo ${idx + 1}`;
+    const remove = row.querySelector('[data-action="remove-item"]');
+    remove.hidden = rows.length === 1;
+    remove.setAttribute('aria-label', `Remover ativo ${idx + 1}`);
   });
 }
 
@@ -269,6 +272,7 @@ function syncItemRowState(row) {
   if (isBuy && targetSelect.value === 'total') {
     targetSelect.value = 'amount';
   }
+  targetSelect.parentElement.hidden = isBuy;
   const isTotal = targetSelect.value === 'total';
   amountWrap.hidden = isTotal;
   amountInput.required = !isTotal;
@@ -313,7 +317,7 @@ function addItemRow(defaults = {}) {
   for (const cls of ASSET_CLASSES) {
     const opt = makeEl('option', '', cls.label);
     opt.value = cls.value;
-    if ((defaults.asset_class || 'FIIs') === cls.value) opt.selected = true;
+    if ((defaults.asset_class || 'ações') === cls.value) opt.selected = true;
     classSelect.appendChild(opt);
   }
   classWrap.append(classLabel, classSelect);
@@ -321,7 +325,7 @@ function addItemRow(defaults = {}) {
   const assetWrap = makeEl('div', 'rec-field-wrap');
   const assetId = `item-${uid}-asset`;
   const assetErrId = `item-${uid}-asset-error`;
-  const assetLabel = makeEl('label', 'rec-field', 'Ativo / Ticker ');
+  const assetLabel = makeEl('label', 'rec-field', 'Ativo ');
   assetLabel.setAttribute('for', assetId);
   const assetReq = makeEl('span', 'req-mark', '*');
   assetReq.setAttribute('aria-hidden', 'true');
@@ -332,7 +336,6 @@ function addItemRow(defaults = {}) {
   assetInput.type = 'text';
   assetInput.dataset.field = 'asset';
   assetInput.dataset.errorId = assetErrId;
-  assetInput.placeholder = 'Ex.: IMBB11';
   assetInput.required = true;
   assetInput.setAttribute('autocorrect', 'off');
   assetInput.setAttribute('autocapitalize', 'characters');
@@ -375,7 +378,6 @@ function addItemRow(defaults = {}) {
   amountInput.inputMode = 'decimal';
   amountInput.dataset.field = 'amount_brl';
   amountInput.dataset.errorId = amountErrId;
-  amountInput.placeholder = '18.500,00';
   if (defaults.amount_brl) amountInput.value = defaults.amount_brl;
   const amountErr = makeEl('span', 'field-error');
   amountErr.id = amountErrId;
@@ -390,7 +392,7 @@ function addItemRow(defaults = {}) {
   removeBtn.appendChild(makeIcon('trash-2'));
   removeWrap.appendChild(removeBtn);
 
-  row.append(opWrap, classWrap, assetWrap, targetWrap, amountWrap, removeWrap);
+  row.append(assetWrap, opWrap, classWrap, targetWrap, amountWrap, removeWrap);
 
   opSelect.addEventListener('change', () => {
     clearFieldError(targetSelect);
@@ -420,6 +422,7 @@ function resetForm() {
   const dateInput = el('rec-date');
   if (dateInput) {
     dateInput.value = todayISO();
+    dateInput.nextElementSibling.textContent = formatDateBR(dateInput.value);
     dateInput.dataset.errorId = 'rec-date-error';
   }
   const container = el('rec-items-container');
@@ -498,8 +501,44 @@ function collectAndValidatePayload() {
   };
 }
 
+function renderKPIs(list) {
+  const kpiWrap = el('rec-kpis');
+  if (!kpiWrap) return;
+  kpiWrap.textContent = '';
+
+  const counts = { pending: 0, executed: 0, discarded: 0 };
+  const totals = { pending: 0, executed: 0, discarded: 0 };
+  for (const rec of list) {
+    const st = rec.status;
+    if (!(st in counts)) continue;
+    counts[st] += 1;
+    for (const item of (rec.items || [])) {
+      const amt = Number(item.amount_brl);
+      if (Number.isFinite(amt)) totals[st] += amt;
+    }
+  }
+
+  const specs = [
+    { key: 'pending', label: 'Pendentes', short: 'Pendentes' },
+    { key: 'executed', label: 'Executadas', short: 'Executadas' },
+    { key: 'discarded', label: 'Descartadas', short: 'Descart.' },
+  ];
+
+  for (const spec of specs) {
+    const card = makeEl('div', `rec-kpi status-${spec.key}`);
+    const top = makeEl('div', 'rec-kpi-top');
+    const lbl = makeEl('span', 'rec-kpi-label', spec.label);
+    const count = makeEl('span', `rec-kpi-count status-${spec.key}`, counts[spec.key]);
+    top.append(lbl, count);
+    const val = makeEl('strong', 'rec-kpi-val', formatBRL(totals[spec.key]));
+    card.append(top, val);
+    kpiWrap.appendChild(card);
+  }
+}
+
 function renderRecommendations(list) {
   lastRecommendations = Array.isArray(list) ? list : [];
+  renderKPIs(lastRecommendations);
   const container = el('recs-list');
   if (!container) return;
   container.textContent = '';
@@ -516,42 +555,92 @@ function renderRecommendations(list) {
     const card = makeEl('article', `rec-card status-${rec.status}`);
     card.dataset.recId = rec.id;
 
-    const head = makeEl('div', 'rec-card-head');
-    const meta = makeEl('div', 'rec-card-meta');
-    meta.appendChild(makeEl('strong', 'rec-card-date', formatDateBR(rec.recommended_date)));
-    const author = rec.created_by_name ? `por ${rec.created_by_name}` : '';
-    if (author) meta.appendChild(makeEl('span', 'rec-card-author', author));
+    const items = rec.items || [];
+    const primaryItem = items[0] || null;
+    const isMulti = items.length > 1;
+    const date = new Date(rec.recommended_date + 'T12:00:00Z');
+    const shortDate = date.toLocaleDateString('pt-BR', {
+      day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC'
+    }).replace(/\./g, '');
 
+    const totalAmount = items.reduce((acc, item) => {
+      const n = Number(item.amount_brl);
+      return Number.isFinite(n) ? acc + n : acc;
+    }, 0);
+    const hasOnlyTotal = primaryItem && primaryItem.target_type === 'total' && !isMulti;
+    const opType = primaryItem?.operation === 'sell' ? 'sell' : 'buy';
+    const opLabel = isMulti
+      ? `${items.length} ativos`
+      : (OPERATION_LABELS[primaryItem?.operation] || primaryItem?.operation || 'Comprar');
+
+    const mainRow = makeEl('div', 'rec-main');
+    const left = makeEl('div', 'rec-left');
+    const opBadge = makeEl('span', `rec-op-icon ${isMulti ? 'multi' : opType}`);
+    opBadge.setAttribute('aria-hidden', 'true');
+    opBadge.appendChild(makeIcon(isMulti ? 'layers' : (opType === 'sell' ? 'arrow-down-right' : 'arrow-up-right')));
+
+    const info = makeEl('div', 'rec-info');
+    const titleRow = makeEl('div', 'rec-title-row');
+    const headline = isMulti
+      ? items.map(it => it.asset).slice(0, 2).join(' · ') + (items.length > 2 ? ` +${items.length - 2}` : '')
+      : (primaryItem?.asset || formatDateBR(rec.recommended_date));
+    titleRow.appendChild(makeEl('h3', 'rec-item-asset', headline));
+    titleRow.appendChild(makeEl('span', `rec-op-tag ${isMulti ? 'multi' : opType}`, opLabel));
+
+    const metaParts = [];
+    if (!isMulti && primaryItem?.asset_class) metaParts.push(categoryLabel(primaryItem.asset_class));
+    metaParts.push(shortDate);
+    const metaText = makeEl('div', 'rec-card-meta');
+    const timeEl = makeEl('time', 'rec-card-date', metaParts.join(' · '));
+    timeEl.dateTime = rec.recommended_date;
+    metaText.appendChild(timeEl);
+    info.append(titleRow, metaText);
+    left.append(opBadge, info);
+
+    const right = makeEl('div', 'rec-right');
+    const amountEl = makeEl('strong', 'rec-amount', hasOnlyTotal ? 'Total' : formatBRL(totalAmount));
     const badge = makeEl('span', `rec-status-badge status-${rec.status}`, STATUS_LABELS[rec.status] || rec.status);
-    head.append(meta, badge);
-    card.appendChild(head);
+    right.append(amountEl, badge);
+    mainRow.append(left, right);
+    card.appendChild(mainRow);
 
-    if (rec.notes) {
-      card.appendChild(makeEl('p', 'rec-card-notes', rec.notes));
+    const details = makeEl('details', 'rec-details');
+    const summary = makeEl('summary', '');
+    summary.append(document.createTextNode('Observação e situação '));
+    const chev = makeIcon('chevron-down');
+    chev.className = 'accordion-chevron';
+    chev.setAttribute('aria-hidden', 'true');
+    summary.appendChild(chev);
+    details.appendChild(summary);
+
+    const detailBox = makeEl('div', 'rec-detail-box');
+    const notesWrap = makeEl('div', 'rec-detail-notes');
+    const noteLabel = makeEl('small', 'rec-detail-label', 'Observação');
+    const noteText = makeEl('p', 'rec-card-notes', rec.notes || 'Nenhuma observação informada.');
+    notesWrap.append(noteLabel, noteText);
+    if (rec.created_by_name) {
+      notesWrap.appendChild(makeEl('p', 'rec-card-author', `Criada por ${rec.created_by_name}`));
     }
-
-    const itemsList = makeEl('ul', 'rec-card-items');
-    for (const item of (rec.items || [])) {
-      const li = makeEl('li', 'rec-card-item');
-      const left = makeEl('div', 'rec-item-main');
-      const opBadge = makeEl('span', `rec-op-badge op-${item.operation}`, OPERATION_LABELS[item.operation] || item.operation);
-      const ticker = makeEl('strong', 'rec-item-asset', item.asset);
-      const clsBadge = makeEl('span', `asset-class category-${categoryKey(item.asset_class)}`, categoryLabel(item.asset_class));
-      left.append(opBadge, ticker, clsBadge);
-
-      const targetText = item.target_type === 'total' ? 'Total' : formatBRL(item.amount_brl);
-      const target = makeEl('strong', `rec-item-target${item.target_type === 'total' ? ' is-total' : ''}`, targetText);
-      li.append(left, target);
-      itemsList.appendChild(li);
+    if (isMulti) {
+      const itemsList = makeEl('ul', 'rec-card-items');
+      for (const item of items) {
+        const li = makeEl('li', 'rec-card-item');
+        const itemOp = OPERATION_LABELS[item.operation] || item.operation;
+        const targetText = item.target_type === 'total' ? 'Total' : formatBRL(item.amount_brl);
+        const clsBadge = makeEl('span', `asset-class category-${categoryKey(item.asset_class)}`, categoryLabel(item.asset_class));
+        const itemLeft = makeEl('span', 'rec-subitem-left');
+        itemLeft.append(makeEl('strong', '', item.asset), clsBadge);
+        li.append(itemLeft, makeEl('strong', 'rec-operation', `${itemOp} · ${targetText}`));
+        itemsList.appendChild(li);
+      }
+      notesWrap.appendChild(itemsList);
     }
-    card.appendChild(itemsList);
 
     const actions = makeEl('div', 'rec-card-actions');
-    const statusLabel = makeEl('label', 'rec-inline-status');
-    statusLabel.appendChild(makeEl('span', 'sr-only', 'Alterar status'));
+    const statusLabel = makeEl('label', 'rec-inline-status', 'Situação');
     const statusSelect = makeEl('select');
-    statusSelect.setAttribute('aria-label', `Status da recomendação de ${formatDateBR(rec.recommended_date)}`);
-    for (const [val, label] of [['pending', 'Pendente'], ['executed', 'Executada'], ['discarded', 'Descartada']]) {
+    statusSelect.setAttribute('aria-label', `Situação da recomendação de ${formatDateBR(rec.recommended_date)}`);
+    for (const [val, label] of Object.entries(STATUS_LABELS)) {
       const opt = makeEl('option', '', label);
       opt.value = val;
       if (rec.status === val) opt.selected = true;
@@ -601,7 +690,9 @@ function renderRecommendations(list) {
     });
 
     actions.append(statusLabel, deleteBtn);
-    card.appendChild(actions);
+    detailBox.append(notesWrap, actions);
+    details.appendChild(detailBox);
+    card.appendChild(details);
     container.appendChild(card);
   }
   icons();
@@ -627,8 +718,15 @@ async function loadRecommendations() {
   } finally { if (seq === loadSeq) container?.removeAttribute('aria-busy'); }
 }
 
-el('add-item-btn')?.addEventListener('click', () => addItemRow());
-el('rec-date')?.addEventListener('input', (event) => clearFieldError(event.currentTarget));
+el('add-item-btn')?.addEventListener('click', () => {
+  addItemRow();
+  el('rec-items-container').lastElementChild.querySelector('input[data-field="asset"]').focus();
+});
+el('rec-date').addEventListener('input', event => {
+  const input = event.currentTarget;
+  input.nextElementSibling.textContent = formatDateBR(input.value);
+  clearFieldError(input);
+});
 
 el('create-rec-form')?.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -651,7 +749,11 @@ el('create-rec-form')?.addEventListener('submit', async (event) => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
+    currentFilter = '';
+    el('status-filters').value = '';
     resetForm();
+    history.replaceState(null, '', location.pathname);
+    showRecommendationView();
     showMessage('Recomendação cadastrada com status Pendente.');
     await loadRecommendations();
   } catch (e) {
@@ -662,19 +764,25 @@ el('create-rec-form')?.addEventListener('submit', async (event) => {
   }
 });
 
-el('status-filters')?.addEventListener('click', (event) => {
-  const btn = event.target.closest('button[data-status]');
-  if (!btn) return;
-  currentFilter = btn.dataset.status || '';
-  for (const chip of el('status-filters').querySelectorAll('button[data-status]')) {
-    const active = chip === btn;
-    chip.classList.toggle('active', active);
-    chip.setAttribute('aria-pressed', String(active));
-  }
+function showRecommendationView() {
+  const creating = location.hash === '#novo';
+  clearMessage();
+  el('list-actions').hidden = creating;
+  el('list-view').hidden = creating;
+  el('create-view').hidden = !creating;
+  const title = document.querySelector('main h1');
+  title.textContent = creating ? 'Nova recomendação' : 'Recomendações';
+  title.tabIndex = -1;
+  if (location.hash) title.focus({ preventScroll: true });
+  window.scrollTo(0, 0);
+}
+
+window.addEventListener('hashchange', showRecommendationView);
+el('status-filters').addEventListener('change', event => {
+  currentFilter = event.target.value;
   loadRecommendations();
 });
 
-el('refresh-recs')?.addEventListener('click', loadRecommendations);
 
 el('logout-btn')?.addEventListener('click', async () => {
   window.assessorSession?.clear();
@@ -704,9 +812,6 @@ function updateThemeControl() {
   if (meta) meta.setAttribute('content', dark ? '#151813' : '#f6f7f4');
   if (!themeButton) return;
   themeButton.setAttribute('aria-pressed', String(dark));
-  themeButton.textContent = '';
-  themeButton.appendChild(makeIcon(dark ? 'sun' : 'moon'));
-  themeButton.appendChild(makeEl('span', '', dark ? 'Modo claro' : 'Modo noturno'));
   icons();
 }
 function applyTheme(dark) {
@@ -726,11 +831,6 @@ const privacyButton = el('privacy-toggle');
 function updatePrivacyControl() {
   if (!privacyButton) return;
   privacyButton.setAttribute('aria-pressed', String(privacyOn));
-  privacyButton.setAttribute('aria-label', 'Modo privacidade');
-  privacyButton.textContent = '';
-  privacyButton.appendChild(makeIcon(privacyOn ? 'eye-off' : 'eye'));
-  privacyButton.appendChild(makeEl('span', '', privacyOn ? 'Privacidade ativa' : 'Modo privacidade'));
-  icons();
 }
 privacyButton?.addEventListener('click', () => {
   privacyOn = !privacyOn;
@@ -744,6 +844,7 @@ privacyButton?.addEventListener('click', () => {
 updatePrivacyControl();
 
 resetForm();
+showRecommendationView();
 loadSession().then(loadRecommendations).catch((e) => {
   if (e?.message === 'Sessão expirada.') return;
   const msg = e?.message || 'Não foi possível carregar a sessão.';
