@@ -218,7 +218,10 @@ function renumberItemLegends() {
   const rows = document.querySelectorAll('#rec-items-container fieldset.rec-item-row');
   rows.forEach((row, idx) => {
     const legend = row.querySelector('legend');
-    if (legend) legend.textContent = `Item ${idx + 1}`;
+    if (legend) legend.textContent = `Ativo ${idx + 1}`;
+    const remove = row.querySelector('[data-action="remove-item"]');
+    remove.hidden = rows.length === 1;
+    remove.setAttribute('aria-label', `Remover ativo ${idx + 1}`);
   });
 }
 
@@ -269,6 +272,7 @@ function syncItemRowState(row) {
   if (isBuy && targetSelect.value === 'total') {
     targetSelect.value = 'amount';
   }
+  targetSelect.parentElement.hidden = isBuy;
   const isTotal = targetSelect.value === 'total';
   amountWrap.hidden = isTotal;
   amountInput.required = !isTotal;
@@ -313,7 +317,7 @@ function addItemRow(defaults = {}) {
   for (const cls of ASSET_CLASSES) {
     const opt = makeEl('option', '', cls.label);
     opt.value = cls.value;
-    if ((defaults.asset_class || 'FIIs') === cls.value) opt.selected = true;
+    if ((defaults.asset_class || 'ações') === cls.value) opt.selected = true;
     classSelect.appendChild(opt);
   }
   classWrap.append(classLabel, classSelect);
@@ -321,7 +325,7 @@ function addItemRow(defaults = {}) {
   const assetWrap = makeEl('div', 'rec-field-wrap');
   const assetId = `item-${uid}-asset`;
   const assetErrId = `item-${uid}-asset-error`;
-  const assetLabel = makeEl('label', 'rec-field', 'Ativo / Ticker ');
+  const assetLabel = makeEl('label', 'rec-field', 'Ativo ');
   assetLabel.setAttribute('for', assetId);
   const assetReq = makeEl('span', 'req-mark', '*');
   assetReq.setAttribute('aria-hidden', 'true');
@@ -332,7 +336,6 @@ function addItemRow(defaults = {}) {
   assetInput.type = 'text';
   assetInput.dataset.field = 'asset';
   assetInput.dataset.errorId = assetErrId;
-  assetInput.placeholder = 'Ex.: IMBB11';
   assetInput.required = true;
   assetInput.setAttribute('autocorrect', 'off');
   assetInput.setAttribute('autocapitalize', 'characters');
@@ -375,7 +378,6 @@ function addItemRow(defaults = {}) {
   amountInput.inputMode = 'decimal';
   amountInput.dataset.field = 'amount_brl';
   amountInput.dataset.errorId = amountErrId;
-  amountInput.placeholder = '18.500,00';
   if (defaults.amount_brl) amountInput.value = defaults.amount_brl;
   const amountErr = makeEl('span', 'field-error');
   amountErr.id = amountErrId;
@@ -390,7 +392,7 @@ function addItemRow(defaults = {}) {
   removeBtn.appendChild(makeIcon('trash-2'));
   removeWrap.appendChild(removeBtn);
 
-  row.append(opWrap, classWrap, assetWrap, targetWrap, amountWrap, removeWrap);
+  row.append(assetWrap, opWrap, classWrap, targetWrap, amountWrap, removeWrap);
 
   opSelect.addEventListener('change', () => {
     clearFieldError(targetSelect);
@@ -420,6 +422,7 @@ function resetForm() {
   const dateInput = el('rec-date');
   if (dateInput) {
     dateInput.value = todayISO();
+    dateInput.nextElementSibling.textContent = formatDateBR(dateInput.value);
     dateInput.dataset.errorId = 'rec-date-error';
   }
   const container = el('rec-items-container');
@@ -518,40 +521,43 @@ function renderRecommendations(list) {
 
     const head = makeEl('div', 'rec-card-head');
     const meta = makeEl('div', 'rec-card-meta');
-    meta.appendChild(makeEl('strong', 'rec-card-date', formatDateBR(rec.recommended_date)));
+    const date = new Date(rec.recommended_date + 'T12:00:00Z');
+    const dateLabel = makeEl('time', 'rec-card-date', date.toLocaleDateString('pt-BR', {
+      day: '2-digit', month: 'long', year: 'numeric', timeZone: 'UTC'
+    }));
+    dateLabel.dateTime = rec.recommended_date;
+    meta.appendChild(dateLabel);
     const author = rec.created_by_name ? `por ${rec.created_by_name}` : '';
-    if (author) meta.appendChild(makeEl('span', 'rec-card-author', author));
 
     const badge = makeEl('span', `rec-status-badge status-${rec.status}`, STATUS_LABELS[rec.status] || rec.status);
     head.append(meta, badge);
     card.appendChild(head);
 
-    if (rec.notes) {
-      card.appendChild(makeEl('p', 'rec-card-notes', rec.notes));
-    }
+    const details = makeEl('details', 'rec-details');
+    details.appendChild(makeEl('summary', '', 'Ver detalhes'));
+    if (rec.notes) details.appendChild(makeEl('p', 'rec-card-notes', rec.notes));
+    if (author) details.appendChild(makeEl('p', 'rec-card-author', author));
 
     const itemsList = makeEl('ul', 'rec-card-items');
     for (const item of (rec.items || [])) {
       const li = makeEl('li', 'rec-card-item');
-      const left = makeEl('div', 'rec-item-main');
-      const opBadge = makeEl('span', `rec-op-badge op-${item.operation}`, OPERATION_LABELS[item.operation] || item.operation);
+      const label = OPERATION_LABELS[item.operation] || item.operation;
       const ticker = makeEl('strong', 'rec-item-asset', item.asset);
       const clsBadge = makeEl('span', `asset-class category-${categoryKey(item.asset_class)}`, categoryLabel(item.asset_class));
-      left.append(opBadge, ticker, clsBadge);
+      details.append(ticker.cloneNode(true), ' · ', clsBadge, makeEl('br'));
 
       const targetText = item.target_type === 'total' ? 'Total' : formatBRL(item.amount_brl);
-      const target = makeEl('strong', `rec-item-target${item.target_type === 'total' ? ' is-total' : ''}`, targetText);
-      li.append(left, target);
+      const operation = makeEl('strong', 'rec-operation', `${label} · ${targetText}`);
+      li.append(ticker, operation);
       itemsList.appendChild(li);
     }
     card.appendChild(itemsList);
 
     const actions = makeEl('div', 'rec-card-actions');
-    const statusLabel = makeEl('label', 'rec-inline-status');
-    statusLabel.appendChild(makeEl('span', 'sr-only', 'Alterar status'));
+    const statusLabel = makeEl('label', 'rec-inline-status', 'Situação');
     const statusSelect = makeEl('select');
-    statusSelect.setAttribute('aria-label', `Status da recomendação de ${formatDateBR(rec.recommended_date)}`);
-    for (const [val, label] of [['pending', 'Pendente'], ['executed', 'Executada'], ['discarded', 'Descartada']]) {
+    statusSelect.setAttribute('aria-label', `Situação da recomendação de ${formatDateBR(rec.recommended_date)}`);
+    for (const [val, label] of Object.entries(STATUS_LABELS)) {
       const opt = makeEl('option', '', label);
       opt.value = val;
       if (rec.status === val) opt.selected = true;
@@ -601,7 +607,8 @@ function renderRecommendations(list) {
     });
 
     actions.append(statusLabel, deleteBtn);
-    card.appendChild(actions);
+    details.appendChild(actions);
+    card.appendChild(details);
     container.appendChild(card);
   }
   icons();
@@ -627,8 +634,15 @@ async function loadRecommendations() {
   } finally { if (seq === loadSeq) container?.removeAttribute('aria-busy'); }
 }
 
-el('add-item-btn')?.addEventListener('click', () => addItemRow());
-el('rec-date')?.addEventListener('input', (event) => clearFieldError(event.currentTarget));
+el('add-item-btn')?.addEventListener('click', () => {
+  addItemRow();
+  el('rec-items-container').lastElementChild.querySelector('input[data-field="asset"]').focus();
+});
+el('rec-date').addEventListener('input', event => {
+  const input = event.currentTarget;
+  input.nextElementSibling.textContent = formatDateBR(input.value);
+  clearFieldError(input);
+});
 
 el('create-rec-form')?.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -651,7 +665,11 @@ el('create-rec-form')?.addEventListener('submit', async (event) => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
+    currentFilter = '';
+    el('status-filters').value = '';
     resetForm();
+    history.replaceState(null, '', location.pathname);
+    showRecommendationView();
     showMessage('Recomendação cadastrada com status Pendente.');
     await loadRecommendations();
   } catch (e) {
@@ -662,19 +680,25 @@ el('create-rec-form')?.addEventListener('submit', async (event) => {
   }
 });
 
-el('status-filters')?.addEventListener('click', (event) => {
-  const btn = event.target.closest('button[data-status]');
-  if (!btn) return;
-  currentFilter = btn.dataset.status || '';
-  for (const chip of el('status-filters').querySelectorAll('button[data-status]')) {
-    const active = chip === btn;
-    chip.classList.toggle('active', active);
-    chip.setAttribute('aria-pressed', String(active));
-  }
+function showRecommendationView() {
+  const creating = location.hash === '#novo';
+  clearMessage();
+  el('list-actions').hidden = creating;
+  el('list-view').hidden = creating;
+  el('create-view').hidden = !creating;
+  const title = document.querySelector('main h1');
+  title.textContent = creating ? 'Nova recomendação' : 'Recomendações';
+  title.tabIndex = -1;
+  if (location.hash) title.focus({ preventScroll: true });
+  window.scrollTo(0, 0);
+}
+
+window.addEventListener('hashchange', showRecommendationView);
+el('status-filters').addEventListener('change', event => {
+  currentFilter = event.target.value;
   loadRecommendations();
 });
 
-el('refresh-recs')?.addEventListener('click', loadRecommendations);
 
 el('logout-btn')?.addEventListener('click', async () => {
   window.assessorSession?.clear();
@@ -704,9 +728,6 @@ function updateThemeControl() {
   if (meta) meta.setAttribute('content', dark ? '#151813' : '#f6f7f4');
   if (!themeButton) return;
   themeButton.setAttribute('aria-pressed', String(dark));
-  themeButton.textContent = '';
-  themeButton.appendChild(makeIcon(dark ? 'sun' : 'moon'));
-  themeButton.appendChild(makeEl('span', '', dark ? 'Modo claro' : 'Modo noturno'));
   icons();
 }
 function applyTheme(dark) {
@@ -726,11 +747,6 @@ const privacyButton = el('privacy-toggle');
 function updatePrivacyControl() {
   if (!privacyButton) return;
   privacyButton.setAttribute('aria-pressed', String(privacyOn));
-  privacyButton.setAttribute('aria-label', 'Modo privacidade');
-  privacyButton.textContent = '';
-  privacyButton.appendChild(makeIcon(privacyOn ? 'eye-off' : 'eye'));
-  privacyButton.appendChild(makeEl('span', '', privacyOn ? 'Privacidade ativa' : 'Modo privacidade'));
-  icons();
 }
 privacyButton?.addEventListener('click', () => {
   privacyOn = !privacyOn;
@@ -744,6 +760,7 @@ privacyButton?.addEventListener('click', () => {
 updatePrivacyControl();
 
 resetForm();
+showRecommendationView();
 loadSession().then(loadRecommendations).catch((e) => {
   if (e?.message === 'Sessão expirada.') return;
   const msg = e?.message || 'Não foi possível carregar a sessão.';

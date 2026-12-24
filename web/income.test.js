@@ -23,7 +23,7 @@ test('estados, texto externo e privacidade preservam tabela e gráfico', async (
   const vm = require('node:vm');
   const fs = require('node:fs');
   class Element {
-    constructor() { this.value = ''; this.hidden = false; this.textContent = ''; this.children = []; this.events = {}; }
+    constructor() { this.style = {}; this.value = ''; this.hidden = false; this.textContent = ''; this.children = []; this.events = {}; }
     addEventListener(name, fn) { this.events[name] = fn; }
     setAttribute(name, value) { this[name] = value; }
     append(...children) { this.children.push(...children); }
@@ -31,7 +31,7 @@ test('estados, texto externo e privacidade preservam tabela e gráfico', async (
     querySelector() { return this.span ||= new Element(); }
     reset() { for (const id of ['from', 'to', 'asset', 'type']) nodes[id].value = ''; }
   }
-  const ids = ['from','to','asset','type','income-rows','income-results','income-status','income-chart','income-loading','income-pagination','income-prev','income-next','income-page','income-filters','clear','privacy-toggle','theme-toggle','logout-btn','user-role','nav-users'];
+  const ids = ['from','to','asset','type','income-month','income-count','income-period','income-total','income-bar','income-split','monthly','income-rows','income-results','income-status','income-chart','income-loading','income-pagination','income-first','income-prev','income-pages','income-next','income-last','income-page','income-filters','clear','privacy-toggle','theme-toggle','logout-btn','user-role','nav-users'];
   const nodes = Object.fromEntries(ids.map(id => [id, new Element()]));
   let resolveFetch;
   const requests = [];
@@ -49,6 +49,8 @@ test('estados, texto externo e privacidade preservam tabela e gráfico', async (
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(nodes['income-loading'].hidden, true);
   assert.equal(nodes['income-rows'].children[0].children[1].textContent, '<img>');
+  assert.equal(nodes['income-total'].textContent, 'R$ ••••');
+  assert.equal(nodes['income-bar'].hidden, true);
   assert.equal(nodes['income-rows'].children[0].children[3].textContent, 'R$ ••••');
   assert.equal(chart.options.plugins.tooltip.callbacks.label({ dataIndex: 0 }), 'R$ ••••');
   nodes['privacy-toggle'].events.click();
@@ -63,6 +65,7 @@ test('estados, texto externo e privacidade preservam tabela e gráfico', async (
   chart.options.onClick(null, [{ index: 0 }]);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(nodes['income-rows'].children[0].children[1].textContent, '<img>');
+  assert.equal(nodes['income-total'].textContent, formatCents(999999999999999999n));
   assert.equal(nodes['income-rows'].children.length, 1);
   chart.options.onClick(null, [{ index: 0 }]);
   await new Promise(resolve => setImmediate(resolve));
@@ -90,14 +93,14 @@ test('pagina dez registros e volta à primeira página ao selecionar um mês', a
   const vm = require('node:vm');
   const fs = require('node:fs');
   class Element {
-    constructor() { this.value = ''; this.children = []; this.events = {}; }
+    constructor() { this.style = {}; this.value = ''; this.children = []; this.events = {}; }
     addEventListener(name, fn) { this.events[name] = fn; }
     setAttribute() {}
     append(...children) { this.children.push(...children); }
     replaceChildren() { this.children = []; }
     querySelector() { return new Element(); }
   }
-  const ids = ['from','to','asset','type','income-rows','income-results','income-status','income-chart','income-loading','income-pagination','income-prev','income-next','income-page','income-filters','clear','privacy-toggle','theme-toggle','logout-btn','user-role','nav-users'];
+  const ids = ['from','to','asset','type','income-month','income-count','income-period','income-total','income-bar','income-split','monthly','income-rows','income-results','income-status','income-chart','income-loading','income-pagination','income-first','income-prev','income-pages','income-next','income-last','income-page','income-filters','clear','privacy-toggle','theme-toggle','logout-btn','user-role','nav-users'];
   const nodes = Object.fromEntries(ids.map(id => [id, new Element()]));
   const movements = Array.from({length: 21}, (_, i) => ({ movement_date: i < 15 ? '2026-01-01' : '2026-02-01', movement_type: 'Dividendo', ticker: `A${i}`, operation_value: '1.00' }));
   let chart;
@@ -107,20 +110,30 @@ test('pagina dez registros e volta à primeira página ao selecionar um mês', a
   vm.runInNewContext(fs.readFileSync(require.resolve('./income.js'), 'utf8'), {document, window:{}, localStorage:{getItem:()=>null}, fetch, Chart, URLSearchParams, Intl, BigInt, queueMicrotask, location:{}});
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(nodes['income-rows'].children.length, 10);
-  assert.equal(nodes['income-page'].textContent, 'Página 1 de 3');
+  assert.equal(nodes['income-page'].textContent, '1–10 de 21');
+  assert.equal(nodes['income-first'].disabled, true);
   assert.equal(nodes['income-prev'].disabled, true);
+  assert.equal(nodes['income-pages'].children.length, 3);
+  assert.equal(nodes['income-pages'].children[0].className, 'sel');
   assert.equal(chart.data.datasets[0].data[0], 15);
   nodes['income-next'].events.click();
+  assert.equal(nodes['income-page'].textContent, '11–20 de 21');
   assert.equal(nodes['income-rows'].children[0].children[1].textContent, 'A10');
-  nodes['income-next'].events.click();
+  assert.equal(nodes['income-pages'].children[1].className, 'sel');
+  nodes['income-last'].events.click();
+  assert.equal(nodes['income-page'].textContent, '21–21 de 21');
   assert.equal(nodes['income-rows'].children.length, 1);
   assert.equal(nodes['income-next'].disabled, true);
+  assert.equal(nodes['income-last'].disabled, true);
   chart.options.onClick(null, [{index: 0}]);
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(nodes['income-page'].textContent, 'Página 1 de 2');
+  assert.equal(nodes['income-page'].textContent, '1–10 de 15');
   assert.equal(nodes['income-rows'].children.length, 10);
+  assert.equal(nodes['income-pages'].children.length, 2);
   nodes['income-next'].events.click();
+  assert.equal(nodes['income-page'].textContent, '11–15 de 15');
   assert.equal(nodes['income-rows'].children.length, 5);
-  nodes['income-prev'].events.click();
-  assert.equal(nodes['income-page'].textContent, 'Página 1 de 2');
+  assert.equal(nodes['income-total'].textContent, formatCents(1500n));
+  nodes['income-first'].events.click();
+  assert.equal(nodes['income-page'].textContent, '1–10 de 15');
 });

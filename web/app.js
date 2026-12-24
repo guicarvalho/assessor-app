@@ -9,6 +9,7 @@ const MASK = 'R$ ••••';
 let privacyOn = false;
 try { privacyOn = localStorage.getItem(PRIVACY_KEY) === '1'; } catch(e) {}
 const displayMoney = value => { if (value == null) return money(value); return privacyOn ? MASK : money(value); };
+const secondaryMoney = value => displayMoney(value).replace(/,00$/, '');
 const displayOriginal = (currency, value) => { if (value == null || String(value).trim() === '') return `${safe(currency)} ${safe(value)}`; return privacyOn ? MASK : `${safe(currency)} ${safe(value)}`; };
 const csvCell = value => { const s = String(value ?? ''); return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 function downloadExtractedCSV(rows) {
@@ -23,7 +24,12 @@ function downloadExtractedCSV(rows) {
   a.remove();
   URL.revokeObjectURL(url);
 }
-const categoryColor = value => getComputedStyle(document.documentElement).getPropertyValue(`--category-chart-${categoryKey(value)}`).trim() || '#68756d';
+function categoryColor(value) {
+  const style = getComputedStyle(document.documentElement);
+  const label = String(value).trim().toLocaleLowerCase('pt-BR');
+  const key = {'renda fixa':'fixed', 'fundos imobiliários':'fiis'}[label] || categoryKey(value);
+  return style.getPropertyValue(`--category-chart-${key}`).trim() || '#68756d';
+}
 async function request(url, options) { const r = await fetch(url, options); if (r.status === 401) { window.location.href = '/login'; throw new Error('Sessão expirada.'); } const text = await r.text(); let d = {}; try { d = text ? JSON.parse(text) : {}; } catch { if (!r.ok) throw new Error(text || 'Não foi possível concluir a operação.'); throw new Error('Resposta inválida do servidor.'); } if (!r.ok) throw new Error(d.error || d.message || 'Não foi possível concluir a operação.'); return d; }
 let currentUser = null;
 const roleLabel = role => role === 'owner' ? 'Proprietário' : 'Gestor';
@@ -52,11 +58,11 @@ el('logout-btn')?.addEventListener('click', async () => {
   try { await fetch('/api/auth/logout', { method: 'POST' }); } finally { window.location.href = '/login'; }
 });
 function icons() { if (window.lucide) lucide.createIcons(); }
-async function dates() {
+async function dates(requestId) {
   const select=el('date');
   if(!select || select.tagName!=='SELECT') return;
-  const current=select.value;
   const d=await request('/api/dates');
+  if (requestId != null && requestId !== portfolioRequest) return;
   const list=Array.isArray(d)?d:d.dates||[];
   const seenMonths=new Set();
   const options=[];
@@ -65,28 +71,33 @@ async function dates() {
     if(seenMonths.has(ym)) continue;
     seenMonths.add(ym);
     const [year,month]=ym.split('-');
-    const label=year&&month?`${month}/${year}`:x;
+    const monthLabel = year && month ? new Date(x+'T12:00:00Z').toLocaleDateString('pt-BR', {month:'short',year:'numeric',timeZone:'UTC'}).replace('. de ', ' ') : x;
+    const label = monthLabel.charAt(0).toUpperCase() + monthLabel.slice(1);
     options.push(`<option value="${safe(x)}">${safe(label)}</option>`);
   }
-  select.innerHTML='<option value="">Mais recente</option>'+options.join('');
+  const current = select.value;
+  select.innerHTML = '<option value="">Mais recente</option>' + options.join('');
+  if (options.length) {
+    select.options[0].textContent = select.options[1].textContent;
+    select.options[0].dataset.latest = select.options[1].value;
+    select.options[0].title = 'Mais recente';
+    select.remove(1);
+  }
   if(current && [...select.options].some(o=>o.value===current)) select.value=current;
 }
 function error(e) { const target=(importPanel&&!importPanel.hidden&&el('import-message'))||el('message'); if(target) target.innerHTML = `<p class="alert" role="alert">${safe(e.message)}</p>`; }
-const chartInstances={allocation:null,history:null,institution:null};
-let lastHistoryPoints=null,lastPortfolioData=null,lastPortfolioView=null;
-function destroyChart(key){if(chartInstances[key]){chartInstances[key].destroy();chartInstances[key]=null;}}
+let historyInstance = null;
+let lastHistoryPoints = null;
+let lastPortfolioView = null;
 function chartTheme(){
   const dark=document.documentElement.dataset.theme==='dark';
   return {
     dark,
-    text:dark?'#b4bbae':'#62685f',
-    strong:dark?'#edf0e9':'#171a16',
-    grid:dark?'rgba(255,255,255,0.08)':'rgba(23,26,22,0.07)',
+    text:dark?'#b4bbae':'#60675c',
+    grid:dark?'#343a31':'#e8ebe5',
     accent:dark?'#b8fa37':'#4b9200',
-    accentFillTop:dark?'rgba(184,250,55,0.22)':'rgba(75,146,0,0.18)',
+    accentFillTop:dark?'rgba(184,250,55,0.22)':'rgba(75,146,0,0.22)',
     accentFillBottom:dark?'rgba(184,250,55,0.0)':'rgba(75,146,0,0.0)',
-    bar:dark?'#9de541':'#63b900',
-    barHover:dark?'#b8fa37':'#4b9200',
     tooltipBg:dark?'#20251e':'#171a16',
     tooltipBorder:dark?'#3a4135':'#2b3127'
   };
@@ -108,167 +119,101 @@ function baseTooltip(theme){
 function renderAllocationChart(classes){
   const bar=el('allocation-bar');
   if(!bar)return;
-  destroyChart('allocation');
   const valid=(classes||[]).filter(x=>Number(x.value_brl)>0);
-  if(!valid.length){bar.innerHTML='';return;}
-  if(!window.Chart){
-    const total=valid.reduce((n,x)=>n+Number(x.value_brl||0),0);
-    bar.innerHTML=valid.map(x=>`<span style="width:${total?Number(x.value_brl)/total*100:0}%;background:${categoryColor(x.label)}" title="${safe(categoryLabel(x.label))}: ${displayMoney(x.value_brl)}"></span>`).join('');
-    return;
-  }
-  bar.innerHTML='<div class="chart-canvas-wrap allocation-canvas-wrap"><canvas></canvas></div>';
-  const canvas=bar.querySelector('canvas');
-  const theme=chartTheme();
-  const total=valid.reduce((n,x)=>n+Number(x.value_brl||0),0);
-  chartInstances.allocation=new Chart(canvas,{
-    type:'bar',
-    data:{
-      labels:['Distribuição'],
-      datasets:valid.map((x,i)=>({
-        label:categoryLabel(x.label),
-        data:[Number(x.value_brl)],
-        backgroundColor:categoryColor(x.label),
-        borderWidth:0,
-        borderSkipped:false,
-        borderRadius:valid.length===1?8:(i===0?{topLeft:8,bottomLeft:8}:i===valid.length-1?{topRight:8,bottomRight:8}:0),
-        barThickness:14,
-        percent:x.percent
-      }))
-    },
-    options:{
-      indexAxis:'y',
-      responsive:true,
-      maintainAspectRatio:false,
-      animation:{duration:250},
-      plugins:{
-        legend:{display:false},
-        tooltip:{
-          ...baseTooltip(theme),
-          callbacks:{
-            title:()=>'Distribuição por classe',
-            label:ctx=>` ${ctx.dataset.label}: ${displayMoney(ctx.raw)}${ctx.dataset.percent!=null?` (${ctx.dataset.percent}%)`:''}`
-          }
-        }
-      },
-      scales:{
-        x:{stacked:true,display:false,max:total},
-        y:{stacked:true,display:false}
-      }
-    }
-  });
+  bar.hidden = !valid.length;
+  if (!valid.length) { bar.replaceChildren(); return; }
+  const total = valid.reduce((sum, x) => sum + Number(x.value_brl), 0);
+  bar.innerHTML = valid.map(x => `<span style="width:${Number(x.value_brl) / total * 100}%;background:${categoryColor(x.label)}" title="${safe(categoryLabel(x.label))}: ${secondaryMoney(x.value_brl)}"></span>`).join('');
 }
 function renderInstitutionChart(data) {
-  lastPortfolioData=data;
   const target=el('institution-chart');
   if(!target)return;
-  destroyChart('institution');
-  const groups=(data?.groups||[]).filter(x=>x.dimension==='instituicao').sort((a,b)=>Number(b.value_brl)-Number(a.value_brl));
+  const groups = (data?.groups || [])
+    .filter(x => x.dimension === 'instituicao')
+    .sort((a, b) => Number(b.value_brl) - Number(a.value_brl));
   if(!groups.length){target.innerHTML='<p class="chart-empty">Não há valores convertidos por instituição nesta data.</p>';return;}
-  if(!window.Chart){
-    const max=Math.max(...groups.map(x=>Number(x.value_brl)||0),0);
-    target.innerHTML=`${data.complete?'':'<p class="chart-note">Subtotal convertido; a carteira está parcial.</p>'}<ul class="institution-list">${groups.map(x=>`<li><span class="institution-name">${safe(x.label)}</span><span class="institution-track" aria-hidden="true"><i style="width:${max?Number(x.value_brl)/max*100:0}%"></i></span><span class="institution-amount"><strong>${displayMoney(x.value_brl)}</strong>${x.percent==null?'':`<small>${safe(x.percent)}%</small>`}</span></li>`).join('')}</ul>`;
-    return;
-  }
-  const h=Math.max(170,groups.length*44+32);
-  target.innerHTML=`${data.complete?'':'<p class="chart-note">Subtotal convertido; a carteira está parcial.</p>'}<div class="chart-canvas-wrap" style="height:${h}px"><canvas></canvas></div>`;
-  const canvas=target.querySelector('canvas');
-  const theme=chartTheme();
-  const compact=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL',notation:'compact',maximumFractionDigits:1});
-  chartInstances.institution=new Chart(canvas,{
-    type:'bar',
-    data:{
-      labels:groups.map(x=>x.label),
-      datasets:[{
-        label:'Patrimônio',
-        data:groups.map(x=>Number(x.value_brl)),
-        backgroundColor:theme.bar,
-        hoverBackgroundColor:theme.barHover,
-        borderRadius:6,
-        borderSkipped:false,
-        maxBarThickness:22
-      }]
-    },
-    options:{
-      indexAxis:'y',
-      responsive:true,
-      maintainAspectRatio:false,
-      interaction:{mode:'index',axis:'y',intersect:false},
-      plugins:{
-        legend:{display:false},
-        tooltip:{
-          ...baseTooltip(theme),
-          displayColors:false,
-          callbacks:{
-            label:ctx=>{
-              const g=groups[ctx.dataIndex];
-              return `${displayMoney(ctx.raw)}${g?.percent!=null?` (${g.percent}%)`:''}`;
-            }
-          }
-        }
-      },
-      scales:{
-        x:{
-          grid:{color:theme.grid},
-          border:{display:false},
-          ticks:{color:theme.text,font:{size:11},callback:v=>privacyOn?MASK:compact.format(v)}
-        },
-        y:{
-          grid:{display:false},
-          border:{display:false},
-          ticks:{color:theme.strong,font:{size:12,weight:'600'}}
-        }
-      }
-    }
-  });
+  const max = Number(groups[0].value_brl);
+  const note = data.complete ? '' : '<p class="chart-note">Subtotal convertido; a carteira está parcial.</p>';
+  target.innerHTML = note + '<ul class="institution-list">' + groups.map(x => {
+    const width = max ? Math.max(0, Number(x.value_brl)) / max * 100 : 0;
+    return `<li>
+      <span class="institution-name">${safe(x.label)}</span>
+      <span class="institution-track" aria-hidden="true"><i style="width:${width}%"></i></span>
+      <span class="institution-amount"><strong>${secondaryMoney(x.value_brl)}</strong></span>
+    </li>`;
+  }).join('') + '</ul>';
 }
-let historyRequest=0;
-async function historyChart(date='') {
+async function historyChart(date, requestId) {
   const target=el('history-chart');
   if(!target)return;
-  const requestId=++historyRequest;
   target.setAttribute('aria-busy','true');
   try {
     const result=await request('/api/portfolio/history'+(date?`?to=${encodeURIComponent(date)}`:''));
-    if(requestId!==historyRequest)return;
+    if(requestId!==portfolioRequest)return;
     renderHistoryChart(result);
   } catch(e) {
-    if(requestId===historyRequest)target.innerHTML=`<p class="chart-empty">${safe(e.message)}</p>`;
-  } finally { if(requestId===historyRequest)target.removeAttribute('aria-busy'); }
+    if(requestId!==portfolioRequest)return;
+    lastHistoryPoints = null;
+    historyInstance?.destroy();
+    historyInstance = null;
+    el('history-period').textContent = '';
+    target.innerHTML='<p class="chart-empty">Não foi possível carregar o histórico. Tente atualizar a carteira.</p>';
+  } finally { if(requestId===portfolioRequest)target.removeAttribute('aria-busy'); }
 }
 function renderHistoryChart(points) {
   lastHistoryPoints=points;
   const target=el('history-chart');
   if(!target)return;
-  destroyChart('history');
-  const complete=(points||[]).filter(x=>x.complete&&x.value_brl!=null&&Number.isFinite(Number(x.value_brl)));
-  if(complete.length<2){
-    target.innerHTML=`<p class="chart-empty">${points?.length?'São necessárias duas datas com conversão completa para traçar a evolução.':'O histórico aparecerá após confirmar a primeira carteira.'}</p>`;
+  historyInstance?.destroy();
+  historyInstance = null;
+  const period = el('history-period');
+  period.textContent = '';
+  if (privacyOn) {
+    target.innerHTML = '<p class="chart-empty">Valores ocultos pelo modo privacidade.</p>';
     return;
   }
-  const dateLabel=value=>{const [year,month,day]=value.split('-').map(Number);return new Intl.DateTimeFormat('pt-BR',{day:'2-digit',month:'short',year:'2-digit',timeZone:'UTC'}).format(new Date(Date.UTC(year,month-1,day,12)));};
-  const compact=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL',notation:'compact',maximumFractionDigits:1});
-  target.innerHTML=`<div class="chart-canvas-wrap history-canvas-wrap"><canvas></canvas></div>${points.some(x=>!x.complete)?'<p class="chart-note">Datas sem conversão completa não entram no traçado.</p>':''}`;
-  if(!window.Chart)return;
+  const values = (points || []).map(p => p.complete && p.value_brl != null && Number.isFinite(Number(p.value_brl)) ? Number(p.value_brl) : null);
+  if (values.filter(v => v !== null).length < 2) {
+    target.innerHTML='<p class="chart-empty">Histórico insuficiente. São necessárias duas datas com conversão completa.</p>';
+    return;
+  }
+  const dates = points.map(p => new Date(p.data_base + 'T12:00:00Z'));
+  const month = new Intl.DateTimeFormat('pt-BR', {month:'short', timeZone:'UTC'});
+  const labels = dates.map(d => month.format(d).replace('.', '').replace(/^./, c => c.toUpperCase()));
+  const repeatedMonth = new Set(points.map(p => p.data_base.slice(0, 7))).size < points.length;
+  const periodFormat = new Intl.DateTimeFormat('pt-BR', {month:'short', year:'numeric', timeZone:'UTC'});
+  const last = dates.length - 1;
+  period.textContent = dates[0].getUTCFullYear() === dates[last].getUTCFullYear() && !repeatedMonth
+    ? `${labels[0]} – ${labels[last]} ${dates[last].getUTCFullYear()}`
+    : periodFormat.formatRange(dates[0], dates[last]);
+  const rows = points.map((p, i) => `<div class="line"><time datetime="${safe(p.data_base)}">${dates[i].toLocaleDateString('pt-BR',{timeZone:'UTC'})}</time><b>${values[i] === null ? 'Conversão incompleta' : secondaryMoney(p.value_brl)}</b></div>`);
+  const note = values.includes(null) ? '<p class="chart-note">Datas sem conversão completa não entram no traçado.</p>' : '';
+  target.innerHTML = (window.Chart ? '<div class="chart-canvas-wrap history-canvas-wrap"><canvas aria-hidden="true"></canvas></div>' : '') +
+    note + `<details ${window.Chart ? '' : 'open'}><summary>Ver valores por mês</summary>${rows.join('')}</details>`;
+  if (!window.Chart) return;
+
+  const compact = new Intl.NumberFormat('pt-BR', {notation:'compact', maximumFractionDigits:1});
+  const precise = new Intl.NumberFormat('pt-BR', {maximumFractionDigits:2});
   const canvas=target.querySelector('canvas');
   const ctx2d=canvas.getContext('2d');
   const theme=chartTheme();
-  const grad=ctx2d.createLinearGradient(0,0,0,240);
+  const grad=ctx2d.createLinearGradient(0,32,0,canvas.parentElement.clientHeight - 40);
   grad.addColorStop(0,theme.accentFillTop);
   grad.addColorStop(1,theme.accentFillBottom);
-  chartInstances.history=new Chart(canvas,{
+  historyInstance = new Chart(canvas,{
     type:'line',
     data:{
-      labels:points.map(p=>dateLabel(p.data_base)),
+      labels:repeatedMonth ? dates.map(d => d.toLocaleDateString('pt-BR', {timeZone:'UTC'})) : labels,
       datasets:[{
         label:'Patrimônio',
-        data:points.map(p=>(p.complete&&p.value_brl!=null&&Number.isFinite(Number(p.value_brl)))?Number(p.value_brl):null),
+        data:values,
         borderColor:theme.accent,
         backgroundColor:grad,
-        borderWidth:2.5,
-        tension:0.25,
+        borderWidth:3,
+        tension:0,
         fill:true,
         spanGaps:false,
-        pointRadius:3,
+        pointRadius:points.length > 24 ? 0 : 4,
         pointHoverRadius:6,
         pointBackgroundColor:theme.accent,
         pointHoverBackgroundColor:theme.accent,
@@ -277,8 +222,10 @@ function renderHistoryChart(points) {
       }]
     },
     options:{
+      animation:false,
       responsive:true,
       maintainAspectRatio:false,
+      layout:{padding:{top:32,right:14,bottom:8}},
       interaction:{mode:'index',intersect:false},
       plugins:{
         legend:{display:false},
@@ -286,20 +233,34 @@ function renderHistoryChart(points) {
           ...baseTooltip(theme),
           displayColors:false,
           callbacks:{
+            title:items=>dates[items[0].dataIndex].toLocaleDateString('pt-BR',{timeZone:'UTC'}),
             label:ctx=>ctx.raw==null?'Conversão incompleta':displayMoney(ctx.raw)
           }
         }
       },
       scales:{
         x:{
-          grid:{display:false},
+          grid:{display:false,tickLength:12},
           border:{display:false},
-          ticks:{color:theme.text,font:{size:11},maxRotation:0,autoSkip:true,maxTicksLimit:6}
+          ticks:{color:theme.text,font:{size:12,family:"DM Sans"},padding:3,maxRotation:0,autoSkip:true,maxTicksLimit:repeatedMonth ? 3 : 6}
         },
         y:{
-          grid:{color:theme.grid},
+          grid:{color:theme.grid,drawTicks:false},
+          afterFit(scale) { scale.width = Math.max(60, scale.width + 12); },
           border:{display:false},
-          ticks:{color:theme.text,font:{size:11},callback:v=>privacyOn?MASK:compact.format(v)}
+          ticks: {
+            color: theme.text,
+            font: { size: 12, family: "DM Sans" },
+            align: "center",
+            crossAlign: "far",
+            padding: 0,
+            maxTicksLimit: 4,
+            precision: 2,
+            callback(value, index, ticks) {
+              const labels = ticks.map(t => compact.format(t.value));
+              return new Set(labels).size < ticks.length ? precise.format(value) : labels[index];
+            }
+          }
         }
       }
     }
@@ -307,84 +268,294 @@ function renderHistoryChart(points) {
 }
 function renderPortfolioView({data:d,data_base,warnings}) {
   const warningsList = warnings || [];
-  const meta = `${new Date(data_base+'T00:00:00').toLocaleDateString('pt-BR')} · ${(d.positions||[]).length} ${(d.positions||[]).length===1?'ativo':'ativos'}`;
+  const positions = d.positions || [];
+  const pending = positions.filter(p => p.value_brl == null).length;
+  const converted = positions.length - pending;
+  const partial = d.complete || !pending ? '' : `<p class="conversion-note">${pending} ${pending === 1 ? 'ativo aguarda' : 'ativos aguardam'} conversão. O subtotal inclui apenas ${converted} de ${positions.length} ativos.</p>`;
+  const date = new Date(data_base+'T00:00:00');
+  const label = Number.isFinite(date.getTime()) ? date.toLocaleDateString('pt-BR') : 'Data indisponível';
+  const meta = `${label} · ${positions.length} ${positions.length===1?'ativo':'ativos'}`;
   const alertHtml = warningsList.length ? `<details class="summary-alerts"><summary><i data-lucide="circle-alert" aria-hidden="true"></i>${warningsList.length} ${warningsList.length===1?'aviso':'avisos'}</summary></details><div class="summary-alerts-pop">${warningsList.map(w=>`<p>${safe(w.message || w)}</p>`).join('')}</div>` : '';
-  if(el('summary')) el('summary').innerHTML = `<strong>${displayMoney(d.complete ? d.total_brl : d.known_subtotal_brl)}</strong><div class="summary-meta"><span>${meta}</span>${alertHtml}</div>`;
+  if (d.complete && d.total_brl != null && Number.isFinite(date.getTime())) {
+    lastBalance = {total:d.total_brl, date:label};
+  }
+  if (el('total-title')) el('total-title').textContent = d.complete ? 'Patrimônio total' : 'Subtotal convertido';
+  if(el('summary')) el('summary').innerHTML = `<strong>${displayMoney(d.complete ? d.total_brl : d.known_subtotal_brl)}</strong><div class="summary-meta"><span>${meta}</span>${alertHtml}</div>${partial}`;
+  if (privacyOn && el('show-amounts')) {
+    el('summary').innerHTML = '<p>Valores ocultos pelo modo privacidade.</p>';
+  }
   const groups = d.groups || [];
-  const classes=groups.filter(x=>x.dimension==='classe');
+  const classes = groups.filter(x => x.dimension === 'classe')
+    .sort((a,b) => Number(b.value_brl) - Number(a.value_brl));
   if(el('groups')) {
     const bar=el('allocation-bar');
     if(bar) bar.setAttribute('aria-label',classes.map(x=>`${categoryLabel(x.label)}: ${x.percent??'—'}%`).join(', '));
-    el('groups').innerHTML=classes.map((x,i)=>`<div class="legend-item" style="--swatch:${categoryColor(x.label)}"><span>${safe(categoryLabel(x.label))}</span><b>${x.percent==null?'—':safe(x.percent)+'%'}</b><strong>${displayMoney(x.value_brl)}</strong></div>`).join('');
-    const count=el('asset-count'); if(count) count.textContent=(d.positions||[]).length;
-    const inst=el('institution-count'); if(inst) inst.textContent=new Set((d.positions||[]).flatMap(p=>(p.accounts||[]).map(a=>a.institution))).size;
-    const cov=el('coverage'); if(cov) cov.textContent=d.complete?'Completa':'Parcial';
+    el('groups').innerHTML = classes.length ? classes.map(x => `
+      <div class="legend-item" style="--swatch:${categoryColor(x.label)}">
+        <span>${safe(categoryLabel(x.label))}</span>
+        <b>${x.percent == null ? '—' : safe(x.percent) + '%'}</b>
+        <strong>${secondaryMoney(x.value_brl)}</strong>
+      </div>`).join('') : '<p class="chart-empty">Sem valores convertidos por classe nesta data.</p>';
+    renderAllocationChart(classes);
   }
-  const positions = d.positions || [];
   if(el('positions-content')) {
     if(!positions.length){el('positions-content').innerHTML='<p>Nenhuma posição encontrada nesta data.</p>';}
     else {
-      const posClasses=[...new Set(positions.map(p=>p.class))].sort((a,b)=>categoryLabel(a).localeCompare(categoryLabel(b),'pt-BR'));
+      const posClasses = [...new Set(positions.map(p => p.class))];
+      const rank = new Map(classes.map((group, index) => [group.label, index]));
+      posClasses.sort((a, b) => (rank.get(a) ?? Infinity) - (rank.get(b) ?? Infinity));
       el('positions-content').innerHTML=posClasses.map(cls=>{
         const items=positions.filter(p=>p.class===cls);
-        const sum=items.reduce((n,p)=>n+Number(p.value_brl||0),0);
-        return `<details class="asset-class-section"><summary class="asset-class-heading"><div class="class-heading-main"><span class="class-title category-${categoryKey(cls)}">${safe(categoryLabel(cls))}</span><span class="asset-count-label">${items.length} ${items.length===1?'ativo':'ativos'}</span></div><div class="class-heading-right"><strong>${displayMoney(sum)}</strong><i class="accordion-chevron" data-lucide="chevron-down" aria-hidden="true"></i></div></summary><div class="asset-list">${items.map(p=>`<article class="asset-row"><div class="asset-mark category-${categoryKey(p.class)}"><i data-lucide="${categoryIcon(p.class)}"></i></div><div class="asset-main"><strong>${safe(p.asset)}</strong><span>${safe(p.asset_id)} · ${(p.accounts||[]).map(a=>`${safe(a.institution)} / ${safe(a.account)}`).join(', ')}</span></div><div class="asset-value"><strong>${displayMoney(p.value_brl)}</strong><span>${(p.accounts||[]).map(a=>displayOriginal(a.currency,a.value_original)).join(' · ')}</span></div></article>`).join('')}</div></details>`;
+        const sum = items.some(p => p.value_brl == null) ? null : items.reduce((n, p) => n + Number(p.value_brl), 0);
+        const institutions = [...new Set(items.flatMap(item => (item.accounts || []).map(a => a.institution)).filter(Boolean))];
+        const institution = importPanel && institutions.length === 1 ? ' · ' + safe(institutions[0]) : '';
+        return `<details class="asset-class-section"><summary class="asset-class-heading"><div class="class-heading-main"><span class="class-title category-${categoryKey(cls)}">${safe(categoryLabel(cls))}${institution}</span><span class="asset-count-label">${items.length} ${items.length===1?'ativo':'ativos'}</span></div><div class="class-heading-right"><strong>${secondaryMoney(sum)}</strong><i class="accordion-chevron" data-lucide="chevron-down" aria-hidden="true"></i></div></summary><div class="asset-list">${items.map(p=>`<article class="asset-row"><div class="asset-mark category-${categoryKey(p.class)}"><i data-lucide="${categoryIcon(p.class)}"></i></div><div class="asset-main"><strong>${safe(p.asset)}</strong><span>${safe(p.asset_id)} · ${(p.accounts||[]).map(a=>`${safe(a.institution)} / ${safe(a.account)}`).join(', ')}</span></div><div class="asset-value"><strong>${displayMoney(p.value_brl)}</strong><span>${(p.accounts||[]).map(a=>displayOriginal(a.currency,a.value_original)).join(' · ')}</span></div></article>`).join('')}</div></details>`;
       }).join('');
     }
   }
   icons();
-  try { renderInstitutionChart(d); } catch(e) { /* falha de gráfico não pode impedir o mascaramento */ }
-  try { if(el('groups') && el('allocation-bar')) renderAllocationChart(classes); } catch(e) { /* idem */ }
+  renderInstitutionChart(d);
 }
-let portfolioRequest=0;
-async function portfolio() {
-  if(!el('summary') && !el('positions-content')) return;
-  const requestId=++portfolioRequest;
-  const loadingAreas=['summary','allocation-bar','groups','institution-chart','positions-content'].map(el).filter(Boolean);
-  loadingAreas.forEach(node=>node.setAttribute('aria-busy','true'));
+let portfolioRequest = 0;
+let lastBalance = null;
+let datesFailed = false;
+
+function showPortfolioFailure() {
+  const date = el('date');
+  const month = date.selectedOptions[0]?.textContent || 'competência selecionada';
+  el('message').innerHTML = `<div class="alert" role="alert">Não foi possível carregar a carteira (${safe(month)}). <button type="button">Tentar novamente</button></div>`;
+  el('message').querySelector('button').onclick = refreshPortfolio;
+  el('total-title').textContent = 'Último saldo confirmado';
+  el('summary').innerHTML = lastBalance
+    ? `<strong>${displayMoney(lastBalance.total)}</strong><span>${safe(lastBalance.date)}</span>`
+    : '<p>Saldo indisponível.</p>';
+}
+
+async function portfolio(refreshDates = false) {
+  const requestId = ++portfolioRequest;
+  const date = el('date').value;
+  el('total-title').textContent = 'Carregando carteira…';
+  lastPortfolioView = null;
+  const areas = ['summary','allocation-bar','groups','institution-chart','positions-content','history-chart'].map(el).filter(Boolean);
+  areas.forEach(node => {
+    node.setAttribute('aria-busy','true');
+    node.replaceChildren();
+  });
+  el('allocation-bar').removeAttribute('aria-label');
+  el('message').textContent = '';
+  el('summary').closest('main').classList.remove('portfolio-unavailable');
+  lastHistoryPoints = null;
+  historyInstance?.destroy();
+  historyInstance = null;
+  if (el('history-period')) el('history-period').textContent = '';
   try {
-    if(el('message')) el('message').textContent = '';
-    const date = el('date').value;
+    if (refreshDates) {
+      try {
+        await dates(requestId);
+        datesFailed = false;
+      } catch {
+        if (requestId !== portfolioRequest) return;
+        datesFailed = true;
+      }
+      if (requestId !== portfolioRequest) return;
+    }
     const r = await request('/api/portfolio' + (date ? `?date=${encodeURIComponent(date)}` : ''));
-    if(requestId!==portfolioRequest)return;
+    if (requestId !== portfolioRequest) return;
     if (r.status === 'not_found' || !r.data) {
-      lastPortfolioView = null;
-      const empty = date ? 'Não há carteira registrada nesta data.' : (currentUser?.role === 'owner' ? 'Nenhuma carteira confirmada. Importe um arquivo para começar.' : 'Nenhuma carteira confirmada ainda.');
-      if(el('summary')) el('summary').innerHTML = `<p>${empty}</p>`;
-      if(el('groups')) el('groups').innerHTML = '';
-      if(el('allocation-bar')) { el('allocation-bar').innerHTML = ''; el('allocation-bar').setAttribute('aria-label',empty); }
-      for(const id of ['asset-count','institution-count','coverage']) if(el(id)) el(id).textContent = '—';
-      if(el('positions-content')) el('positions-content').innerHTML = `<p>${date ? empty : 'Não há posições registradas nesta data.'}</p>`;
-      renderInstitutionChart(null);
+      if (!date) lastBalance = null;
+      el('total-title').textContent = date ? 'Nenhuma carteira nesta competência.' : 'Nenhuma carteira confirmada.';
+      el('summary').innerHTML = !date && el('show-amounts') && currentUser?.role === 'owner'
+        ? '<p>Importe suas posições na Carteira.</p><a class="text-link" href="/positions">Ver carteira</a>'
+        : '<p>Não há posições registradas nesta data.</p>';
       return;
     }
-    const d = r.data;
-    lastPortfolioView = {data:d, data_base:r.data_base, warnings:r.warnings};
-    renderPortfolioView(lastPortfolioView);
-  } catch(e) { if(requestId===portfolioRequest) { error(e); if(!lastPortfolioView) loadingAreas.forEach(node=>{node.textContent='';}); } }
-  finally { if(requestId===portfolioRequest) loadingAreas.forEach(node=>node.removeAttribute('aria-busy')); }
+    lastPortfolioView = r;
+    renderPortfolioView(r);
+    historyChart(date, requestId);
+  } catch {
+    if (requestId !== portfolioRequest) return;
+    lastPortfolioView = null;
+    showPortfolioFailure();
+  } finally {
+    if (requestId === portfolioRequest) {
+      el('summary').closest('main').classList.toggle('portfolio-unavailable', !lastPortfolioView);
+      areas.forEach(node => {
+        if (!lastPortfolioView || node.id !== 'history-chart') node.removeAttribute('aria-busy');
+      });
+      if (datesFailed) el('message').insertAdjacentHTML('beforeend','<p class="alert" role="alert">Não foi possível carregar as competências.</p>');
+    }
+  }
+}
+function refreshPortfolio() {
+  return portfolio(datesFailed);
 }
 const importPanel=el('import-section');
+const wizard = importPanel && createImportWizard(importPanel, 'Revisar posições');
+let refreshImportAmounts = null;
 const importForm=el('import-form');
 const preview=el('preview');
 const stepOne=el('wizard-step-1');
 const loading=el('wizard-loading');
-function showImport(){if(!importPanel)return;el('portfolio-view').hidden=true;importPanel.hidden=false;stepOne.hidden=false;loading.hidden=true;preview.hidden=true;preview.innerHTML='';if(el('import-message'))el('import-message').innerHTML='';importPanel.scrollIntoView({behavior:'smooth',block:'start'});el('file')?.focus();}
-function closeImport(){if(!importPanel)return;importPanel.hidden=true;el('portfolio-view').hidden=false;preview.innerHTML='';importForm?.reset();el('message').textContent='';if(el('import-message'))el('import-message').innerHTML='';}
+function showImport() {
+  el('portfolio-view').hidden = true;
+  importPanel.hidden = false;
+  stepOne.hidden = false;
+  loading.hidden = true;
+  preview.hidden = true;
+  el('import-message').replaceChildren();
+  wizard.setStep(1);
+  el('file').focus();
+}
+function closeImport() {
+  importPanel.hidden = true;
+  el('portfolio-view').hidden = false;
+  refreshImportAmounts = null;
+  preview.replaceChildren();
+  importForm.reset();
+  el('message').replaceChildren();
+  el('import-message').replaceChildren();
+  el('open-import').focus();
+}
+function reviewSubtotal(rows, total = false) {
+  let cents = 0n;
+  for (const row of rows) {
+    const match = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(row.valor_mercado);
+    if (row.moeda !== 'BRL' || !match) {
+      return rows.length === 1 ? '1 posição' : `${rows.length} posições`;
+    }
+    cents += BigInt(match[1] + match[2] + (match[3] || '').padEnd(2, '0'));
+  }
+  if (privacyOn) return MASK;
+  const absolute = cents < 0n ? -cents : cents;
+  const amount = (absolute / 100n).toLocaleString('pt-BR');
+  const fraction = total || absolute % 100n ? ',' + String(absolute % 100n).padStart(2, '0') : '';
+  return (cents < 0n ? '-' : '') + 'R$ ' + amount + fraction;
+}
+
+function reviewPositions(rows) {
+  const groups = new Map();
+  for (const row of rows) {
+    const key = [categoryLabel(row.classe), row.instituicao].filter(Boolean).join(' · ');
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(row);
+  }
+  return Array.from(groups, ([label, items]) => `
+    <details class="review-class">
+      <summary>${safe(label)} <small>${reviewSubtotal(items)}</small></summary>
+      ${items.map(row => `<article class="review-position">
+        <div><strong>${safe(row.ativo)}</strong><small>${safe(row.ativo_id)} · Conta ${safe(row.conta)}</small></div>
+        <div><strong>${displayOriginal(row.moeda, row.valor_mercado)}</strong>
+        <small>Qtd. ${safe(row.quantidade || '—')} · Preço médio ${displayOriginal(row.moeda, row.preco_medio || '—')}</small></div>
+      </article>`).join('')}
+    </details>`).join('');
+}
 el('open-import')?.addEventListener('click',e=>{e.preventDefault();showImport()});
-el('close-import')?.addEventListener('click',closeImport);
-importForm?.addEventListener('submit',async event=>{event.preventDefault();const files=el('file')?.files;if(!files?.length){error(new Error('Selecione um arquivo CSV ou PDF para continuar.'));return;}if(files.length>1){error(new Error('Envie apenas um arquivo CSV ou PDF por vez.'));return;}if(!/\.(csv|pdf)$/i.test(files[0].name||'')){error(new Error('Formato inválido. Selecione um arquivo .csv ou .pdf.'));return;}el('message').textContent='';if(el('import-message'))el('import-message').innerHTML='';if(stepOne)stepOne.hidden=true;preview.hidden=true;if(loading)loading.hidden=false;el('import-section')?.classList.add('is-processing');
-try{const d=await request('/api/import',{method:'POST',body:new FormData(event.currentTarget)});if(loading)loading.hidden=true;el('import-section')?.classList.remove('is-processing');document.querySelector('[data-step-indicator="1"]')?.classList.remove('current');document.querySelector('[data-step-indicator="1"]')?.classList.add('complete');document.querySelector('[data-step-indicator="2"]')?.classList.add('current');
-const rows=d.rows||[];const totalsEntries=Object.entries(d.totals||{});const hasErrors=(d.errors||[]).length>0;preview.hidden=false;preview.innerHTML=`<div class="review-heading"><h3>Revise as posições</h3><p>${rows.length} ${rows.length===1?'posição encontrada':'posições encontradas'}. Confira os valores antes de salvar.</p></div>${(d.errors||[]).map((x,i)=>`<div class="alert alert-with-action" role="alert"><span>${safe(x.message||x)}</span>${i===0&&rows.length?'<button type="button" id="download-error-csv" class="inline-download-link"><i data-lucide="download"></i>Baixar CSV para corrigir</button>':''}</div>`).join('')}${(d.warnings||[]).map(x=>`<p class="alert">${safe(x.message||x)}</p>`).join('')}${d.replacement?'<div class="replacement-warning" role="region" aria-label="Modo de salvamento"><i data-lucide="layers" aria-hidden="true"></i><div><strong>Esta data já possui posições salvas.</strong><div class="import-mode-options"><label><input type="radio" name="import-mode" value="append" checked> Adicionar à carteira existente (mantém outros bancos/contas)</label><label><input type="radio" name="import-mode" value="replace"> Substituir toda a carteira desta data</label></div></div></div>':''}<div class="position-cards">${rows.map(x=>`<article class="position-card"><div class="position-card-head"><div><span class="asset-symbol">${safe(x.ativo_id)}</span><h4>${safe(x.ativo)}</h4></div><span class="asset-class category-${categoryKey(x.classe)}">${safe(categoryLabel(x.classe))}</span></div><dl><div><dt>Instituição</dt><dd>${safe(x.instituicao)}</dd></div><div><dt>Conta</dt><dd>${safe(x.conta)}</dd></div><div><dt>Data-base</dt><dd>${safe(x.data_base)}</dd></div><div><dt>Quantidade</dt><dd>${safe(x.quantidade||'—')}</dd></div><div><dt>Preço médio</dt><dd>${safe(x.preco_medio||'—')} ${safe(x.moeda)}</dd></div><div><dt>Valor de mercado</dt><dd>${safe(x.valor_mercado)} ${safe(x.moeda)}</dd></div></dl></article>`).join('')}</div>${totalsEntries.length?`<div class="review-totals" aria-label="Resumo da importação"><div class="totals-heading"><i data-lucide="landmark"></i><div><strong>Resumo da carteira</strong><span>Valores convertidos por conta</span></div></div><div class="totals-list">${totalsEntries.map(([name,total])=>`<div class="total-row"><span>${safe(name)}</span><b>${money(total.subtotal_conhecido_brl)}${total.completo?'':' <small>parcial</small>'}</b></div>`).join('')}</div></div>`:''}<div class="actions"><button id="confirm" ${!d.token||hasErrors?'disabled':''}>${d.replacement?'Adicionar à carteira':'Salvar carteira'}</button><button id="cancel" class="secondary">Voltar</button></div>`;icons();
-if(el('download-error-csv')) el('download-error-csv').onclick=()=>downloadExtractedCSV(rows);
-const selectedMode=()=>document.querySelector('input[name="import-mode"]:checked')?.value||(d.replacement?'append':'replace');
-for(const r of document.querySelectorAll('input[name="import-mode"]')) r.onchange=()=>{const b=el('confirm');if(b)b.textContent=selectedMode()==='replace'?'Substituir carteira':'Adicionar à carteira';};
-el('confirm').onclick=async()=>{const mode=selectedMode();const button=el('confirm');button.disabled=true;button.innerHTML='<span class="spinner small" aria-hidden="true"></span>Salvando…';try{await request(`/api/import/${encodeURIComponent(d.token)}/confirm`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,replace:mode==='replace'})});closeImport();await dates();await portfolio();notify('Carteira salva.');}catch(e){button.disabled=false;button.textContent=d.replacement?(mode==='replace'?'Substituir carteira':'Adicionar à carteira'):'Salvar carteira';error(e);}};
-el('cancel').onclick=async()=>{try{if(d.token)await request(`/api/import/${encodeURIComponent(d.token)}`,{method:'DELETE'});preview.hidden=true;preview.innerHTML='';if(stepOne)stepOne.hidden=false;document.querySelector('[data-step-indicator="1"]')?.classList.add('current');document.querySelector('[data-step-indicator="1"]')?.classList.remove('complete');document.querySelector('[data-step-indicator="2"]')?.classList.remove('current');}catch(e){error(e);}};
-}catch(e){if(loading)loading.hidden=true;el('import-section')?.classList.remove('is-processing');if(stepOne)stepOne.hidden=false;error(e);}}
-);
+wizard?.cancel.addEventListener('click', closeImport);
+importForm?.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (!loading.hidden) return;
+  const files = el('file').files;
+  if (files.length !== 1 || !/\.(csv|pdf)$/i.test(files[0].name)) {
+    error(new Error('Selecione um único arquivo CSV ou PDF.'));
+    return;
+  }
+  el('import-message').replaceChildren();
+  stepOne.hidden = true;
+  loading.hidden = false;
+  preview.hidden = true;
+  try {
+    const d = await request('/api/import', {method: 'POST', body: new FormData(importForm)});
+    renderImportPreview(d, files[0].name);
+  } catch (e) {
+    stepOne.hidden = false;
+    error(e);
+  } finally {
+    loading.hidden = true;
+  }
+});
+
+function renderImportPreview(d, filename) {
+  const rows = d.rows || [];
+  const hasErrors = (d.errors || []).length > 0;
+  const date = rows[0]?.data_base;
+  wizard.setStep(2);
+  preview.hidden = false;
+  preview.innerHTML = `
+    <div class="review-heading"><h3>${safe(filename)}</h3></div>
+    ${(d.errors||[]).map((x,i)=>`<div class="alert alert-with-action" role="alert"><span>${safe(x.message||x)}</span>${i===0&&rows.length?'<button type="button" id="download-error-csv" class="inline-download-link"><i data-lucide="download"></i>Baixar CSV para corrigir</button>':''}</div>`).join('')}
+    ${(d.warnings||[]).map(x=>`<p class="alert">${safe(x.message||x)}</p>`).join('')}
+    ${d.replacement?'<div class="replacement-warning" role="region" aria-label="Modo de salvamento"><i data-lucide="layers" aria-hidden="true"></i><div><strong>Esta data já possui posições salvas.</strong><div class="import-mode-options"><label><input type="radio" name="import-mode" value="append" checked> Adicionar à carteira existente (mantém outros bancos/contas)</label><label><input type="radio" name="import-mode" value="replace"> Substituir toda a carteira desta data</label></div></div></div>':''}
+    <div id="review-positions">${reviewPositions(rows)}</div>
+    ${rows.length ? `<div class="review-stat"><div><b>Total</b><small>${safe(date?.split('-').reverse().join('/') || '')}</small></div><strong id="review-total">${reviewSubtotal(rows, true)}</strong></div>` : ''}
+    <div class="wizard-actions">
+      <button type="button" id="cancel" class="secondary">Cancelar</button>
+      <button id="confirm" ${!d.token||hasErrors?'disabled':''}>${d.replacement?'Adicionar à carteira':'Salvar carteira'}</button>
+    </div>`;
+  icons();
+  refreshImportAmounts = () => {
+    const items = el('review-positions');
+    const open = Array.from(items.children, node => node.open);
+    items.innerHTML = reviewPositions(rows);
+    if (el('review-total')) el('review-total').textContent = reviewSubtotal(rows, true);
+    Array.from(items.children).forEach((node, i) => { node.open = open[i]; });
+  };
+  if (el('download-error-csv')) el('download-error-csv').onclick = () => downloadExtractedCSV(rows);
+  const selectedMode = () => d.replacement ? preview.querySelector('input[name="import-mode"]:checked')?.value || 'append' : 'replace';
+  for (const radio of preview.querySelectorAll('input[name="import-mode"]')) {
+    radio.onchange = () => {
+      el('confirm').textContent = selectedMode() === 'replace' ? 'Substituir carteira' : 'Adicionar à carteira';
+    };
+  }
+  function lockReview(busy) {
+    el('confirm').disabled = busy || !d.token || hasErrors;
+    el('cancel').disabled = busy;
+    for (const radio of preview.querySelectorAll('[name="import-mode"]')) radio.disabled = busy;
+  }
+  el('confirm').onclick = async () => {
+    const mode = selectedMode();
+    const button = el('confirm');
+    const label = button.textContent;
+    lockReview(true);
+    button.textContent = 'Salvando…';
+    try {
+      await request(`/api/import/${encodeURIComponent(d.token)}/confirm`, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({mode, replace: mode === 'replace'})
+      });
+    } catch (e) {
+      lockReview(false);
+      button.textContent = label;
+      error(e);
+      return;
+    }
+    closeImport();
+    await dates().catch(error);
+    if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      const select = el('date');
+      if (date !== select.options[0].dataset.latest && ![...select.options].some(option => option.value === date)) {
+        select.add(new Option(date.split('-').reverse().join('/'), date));
+      }
+      select.value = date === select.options[0].dataset.latest ? '' : date;
+    }
+    await portfolio();
+    if (!el('message').textContent) notify('Carteira salva.');
+  };
+  el('cancel').onclick = async () => {
+    lockReview(true);
+    try {
+      if (d.token) await request(`/api/import/${encodeURIComponent(d.token)}`, {method:'DELETE'});
+    } catch (e) {
+      lockReview(false);
+      error(e);
+      return;
+    }
+    closeImport();
+  };
+}
 function notify(message){const node=el('message');if(!node)return;node.innerHTML=`<p class="toast-success" role="status"><i data-lucide="circle-check"></i>${safe(message)}</p>`;icons();window.setTimeout(()=>{if(node.textContent.includes(message))node.textContent='';},4500);}
-el('date')?.addEventListener('change',()=>{portfolio();historyChart(el('date').value);}); el('refresh')?.addEventListener('click',()=>{portfolio();historyChart(el('date')?.value||'');}); loadSession().then(() => { dates().catch(error); portfolio(); historyChart(el('date')?.value||''); }).catch(e=>{ document.querySelectorAll('[aria-busy=true]').forEach(node=>{node.removeAttribute('aria-busy');node.textContent='';}); error(e); });
+el('date')?.addEventListener('change', () => portfolio());
+el('refresh')?.addEventListener('click', refreshPortfolio);
+loadSession().then(() => portfolio(true)).catch(error);
 document.addEventListener('click',e=>{const open=document.querySelector('.summary-alerts[open]');if(open&&!e.target.closest('.summary-alerts, .summary-alerts-pop'))open.removeAttribute('open');});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelector('.summary-alerts[open]')?.removeAttribute('open');});
 
@@ -407,14 +578,9 @@ function saveTheme(theme){
 function applyTheme(dark){
   document.documentElement.dataset.theme=dark?'dark':'light';
   updateThemeControl();
-  if(lastPortfolioData){
-    const cls=(lastPortfolioData.groups||[]).filter(x=>x.dimension==='classe');
-    renderAllocationChart(cls);
-    renderInstitutionChart(lastPortfolioData);
-  }
   if(lastHistoryPoints)renderHistoryChart(lastHistoryPoints);
 }
-function updateThemeControl(){const dark=document.documentElement.dataset.theme==='dark';const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.setAttribute('content',dark?'#151813':'#f6f7f4');if(!themeButton)return;themeButton.setAttribute('aria-pressed',String(dark));themeButton.innerHTML=`<i data-lucide="${dark?'sun':'moon'}"></i><span>${dark?'Modo claro':'Modo noturno'}</span>`;icons();}
+function updateThemeControl(){const dark=document.documentElement.dataset.theme==='dark';const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.setAttribute('content',dark?'#151813':'#f6f7f4');if(!themeButton)return;themeButton.setAttribute('aria-pressed',String(dark));}
 const savedTheme=getSavedTheme();
 applyTheme(savedTheme?savedTheme==='dark':systemDarkQuery.matches);
 systemDarkQuery.addEventListener?.('change',e=>{if(!getSavedTheme())applyTheme(e.matches);});
@@ -424,19 +590,36 @@ themeButton?.addEventListener('click',()=>{
   applyTheme(nextDark);
 });
 const privacyButton=el('privacy-toggle');
+const currentPageLink=document.querySelector('.nav-list [aria-current="page"]');
 function updatePrivacyControl(){
+  const overview = document.querySelector('[data-page="overview"]');
+  if (overview) {
+    overview.classList.toggle('private-view', privacyOn);
+    currentPageLink.classList.toggle('active', !privacyOn);
+    if (privacyOn) currentPageLink.removeAttribute('aria-current');
+    else currentPageLink.setAttribute('aria-current', 'page');
+    overview.querySelector('h1').textContent = privacyOn ? 'Privacidade' : 'Visão geral';
+    overview.querySelector('.overview-actions').hidden = privacyOn;
+    el('history-chart').closest('section').hidden = privacyOn;
+    overview.querySelector('.charts-grid').hidden = privacyOn;
+    overview.querySelector('.recent-section a').hidden = privacyOn;
+    el('show-amounts').hidden = !privacyOn;
+  }
   if(!privacyButton)return;
   privacyButton.setAttribute('aria-pressed',String(privacyOn));
-  privacyButton.setAttribute('aria-label','Modo privacidade');
-  privacyButton.innerHTML=`<i data-lucide="${privacyOn?'eye-off':'eye'}"></i><span>${privacyOn?'Privacidade ativa':'Modo privacidade'}</span>`;
   icons();
 }
+el('show-amounts')?.addEventListener('click', () => {
+  if (privacyOn) privacyButton.click();
+});
 privacyButton?.addEventListener('click',()=>{
   privacyOn=!privacyOn;
   try { if(privacyOn)localStorage.setItem(PRIVACY_KEY,'1');else localStorage.removeItem(PRIVACY_KEY); } catch(e) {}
   updatePrivacyControl();
   if(lastPortfolioView)renderPortfolioView(lastPortfolioView);
+  else if (el('summary')?.querySelector('strong') && lastBalance) el('summary').querySelector('strong').textContent = displayMoney(lastBalance.total);
   if(lastHistoryPoints)renderHistoryChart(lastHistoryPoints);
+  refreshImportAmounts?.();
 });
 updatePrivacyControl();
 if('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(()=>{});

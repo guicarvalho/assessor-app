@@ -127,6 +127,7 @@ func newMux(db *sql.DB, authStore auth.Store, recStore recommendations.Store, mo
 	mux.Handle("GET /movements", requireAuth(serveWebFile("movements.html")))
 	mux.Handle("GET /movements.html", requireAuth(serveWebFile("movements.html")))
 	mux.Handle("GET /app.js", requireAuth(serveWebFile("app.js")))
+	mux.Handle("GET /import-wizard.js", requireAuth(serveWebFile("import-wizard.js")))
 	mux.Handle("GET /recommendations.js", requireAuth(serveWebFile("recommendations.js")))
 	mux.Handle("GET /movements.js", requireAuth(serveWebFile("movements.js")))
 	mux.Handle("GET /api/movements", requireAuth(http.HandlerFunc(movHandler.List)))

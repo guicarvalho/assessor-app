@@ -45,76 +45,92 @@ let currentUser = window.assessorSession?.get() || null;
 async function loadSession() {
   const data = await request('/api/auth/me');
   currentUser = data.user || null;
+  if (!currentUser) throw new Error('Não foi possível validar a sessão.');
   window.assessorSession?.set(currentUser);
   const roleNode = el('user-role');
   if (roleNode && currentUser) {
     roleNode.textContent = roleLabel(currentUser.role);
     roleNode.title = `${currentUser.name} (${currentUser.email})`;
   }
-  if (currentUser && currentUser.role !== 'owner') {
+  if (currentUser.role !== 'owner') {
     window.location.href = '/';
     throw new Error('Acesso restrito a proprietários.');
   }
 }
 
-function renderUsers(users) {
+let users = [];
+let editing = null;
+const editForm = el('manage-user-form');
+
+function renderUsers() {
   const container = el('users-list');
-  if (!container) return;
   if (!users.length) {
-    container.innerHTML = '<p>Nenhum usuário cadastrado.</p>';
+    container.textContent = 'Nenhum usuário cadastrado.';
     return;
   }
-
-  container.innerHTML = users.map((u) => {
-    const isActive = Boolean(u.active);
-    const isSelf = currentUser && currentUser.id === u.id;
-    const nextRole = u.role === 'owner' ? 'manager' : 'owner';
-    const nextRoleText = nextRole === 'owner' ? 'Tornar proprietário' : 'Tornar gestor';
-    const statusBadge = isActive
-      ? '<span class="user-badge status-active">Ativo</span>'
-      : '<span class="user-badge status-inactive">Desativado</span>';
-    const roleBadge = `<span class="user-badge role-${safe(u.role)}">${safe(roleLabel(u.role))}</span>`;
-    const toggleActiveLabel = isActive ? 'Desativar' : 'Reativar';
-
-    return `<article class="user-card${isActive ? '' : ' is-inactive'}" data-user-id="${safe(u.id)}">
-      <div class="user-card-head">
-        <div class="user-card-identity">
-          <strong>${safe(u.name)}${isSelf ? ' <small class="user-self">(você)</small>' : ''}</strong>
-          <span>${safe(u.email)}</span>
-        </div>
-        <div class="user-badges">${roleBadge}${statusBadge}</div>
+  container.innerHTML = users.map(user => {
+    const self = currentUser.id === user.id;
+    const manage = '#gerenciar/' + encodeURIComponent(user.id);
+    return `<article class="access-row">
+      <div class="access-name"><strong>${safe(user.name)}</strong><small>${safe(user.email)}</small></div>
+      <div class="access-meta ${self || !user.active ? 'muted' : ''}">
+        <span class="access-role ${user.role === 'owner' ? 'owner' : ''}">${roleLabel(user.role)}</span>
+        <a href="${safe(manage)}" aria-label="Gerenciar acesso de ${safe(user.name)}${user.active ? '' : ', desativado'}">${self ? 'Você' : user.active ? 'Gerenciar' : 'Desativado'}</a>
       </div>
-      <div class="user-card-actions">
-        <button type="button" class="secondary" data-action="role" data-id="${safe(u.id)}" data-role="${safe(nextRole)}">${safe(nextRoleText)}</button>
-        <button type="button" class="secondary" data-action="toggle-password" data-id="${safe(u.id)}">Redefinir senha</button>
-        <button type="button" class="secondary" data-action="toggle-active" data-id="${safe(u.id)}" data-active="${isActive ? 'false' : 'true'}">${safe(toggleActiveLabel)}</button>
-        <button type="button" class="danger" data-action="delete" data-id="${safe(u.id)}" data-email="${safe(u.email)}">Excluir definitivamente</button>
-      </div>
-      <form class="reset-password-form" data-password-form="${safe(u.id)}" hidden>
-        <label>Nova senha para ${safe(u.name)}
-          <input type="password" name="password" autocomplete="new-password" placeholder="Nova senha" required>
-        </label>
-        <div class="reset-password-actions">
-          <button type="submit">Salvar senha</button>
-          <button type="button" class="secondary" data-action="cancel-password" data-id="${safe(u.id)}">Cancelar</button>
-        </div>
-      </form>
     </article>`;
   }).join('');
-  icons();
 }
+
+function showUserView() {
+  const creating = location.hash === '#novo';
+  editing = users.find(user => '#gerenciar/' + encodeURIComponent(user.id) === location.hash);
+  const listing = !creating && !editing;
+  clearMessage();
+  el('list-actions').hidden = !listing;
+  el('list-view').hidden = !listing;
+  el('create-view').hidden = !creating;
+  el('manage-user').hidden = !editing;
+  const title = document.querySelector('main h1');
+  title.textContent = creating ? 'Novo usuário' : editing ? 'Gerenciar usuário' : 'Usuários';
+  if (!creating) el('create-user-form').reset();
+  editForm.reset();
+  el('change-password').open = false;
+  if (editing) {
+    el('self-note').hidden = editing.id !== currentUser.id;
+    el('manage-name').textContent = editing.name;
+    el('manage-email').textContent = editing.email;
+    el('edit-role').value = editing.role;
+    el('edit-role').disabled = editing.id === currentUser.id;
+    el('edit-active').value = String(editing.active);
+    el('edit-active').disabled = editing.id === currentUser.id;
+  }
+  title.tabIndex = -1;
+  if (location.hash) title.focus({preventScroll:true});
+  window.scrollTo(0, 0);
+}
+
+async function returnToUsers(message) {
+  history.replaceState(null, '', location.pathname);
+  showUserView();
+  showMessage(message);
+  await loadUsers();
+}
+window.addEventListener('hashchange', showUserView);
 
 async function loadUsers() {
   const container = el('users-list');
-  container?.setAttribute('aria-busy', 'true');
+  container.setAttribute('aria-busy', 'true');
   try {
     const data = await request('/api/users');
-    renderUsers(data.users || []);
+    users = data.users || [];
+    renderUsers();
+    if (location.hash.startsWith('#gerenciar/')) showUserView();
   } catch (e) {
-    if (container) container.innerHTML = `<p class="alert" role="alert">${safe(e.message)}</p>`;
-  } finally { container?.removeAttribute('aria-busy'); }
+    container.innerHTML = `<p class="alert" role="alert">${safe(e.message)}</p>`;
+  } finally {
+    container.removeAttribute('aria-busy');
+  }
 }
-
 el('create-user-form')?.addEventListener('submit', async (event) => {
   event.preventDefault();
   clearMessage();
@@ -137,8 +153,7 @@ el('create-user-form')?.addEventListener('submit', async (event) => {
       body: JSON.stringify({ name, email, password, role }),
     });
     form.reset();
-    showMessage('Usuário cadastrado.');
-    await loadUsers();
+    await returnToUsers('Usuário cadastrado.');
   } catch (e) {
     showMessage(e.message, true);
   } finally {
@@ -146,100 +161,55 @@ el('create-user-form')?.addEventListener('submit', async (event) => {
   }
 });
 
-el('users-list')?.addEventListener('click', async (event) => {
-  const btn = event.target.closest('button[data-action]');
-  if (!btn) return;
-  const action = btn.dataset.action;
-  const id = btn.dataset.id;
-
-  if (action === 'toggle-password') {
-    const form = el('users-list').querySelector(`form[data-password-form="${id}"]`);
-    if (form) {
-      form.hidden = !form.hidden;
-      if (!form.hidden) form.querySelector('input[name="password"]')?.focus();
-    }
-    return;
-  }
-  if (action === 'cancel-password') {
-    const form = el('users-list').querySelector(`form[data-password-form="${id}"]`);
-    if (form) {
-      form.reset();
-      form.hidden = true;
-    }
-    return;
-  }
-
-  clearMessage();
-  btn.disabled = true;
-  try {
-    if (action === 'role') {
-      const role = btn.dataset.role;
-      await request(`/api/users/${encodeURIComponent(id)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ role }),
-      });
-      showMessage(`Perfil atualizado para ${roleLabel(role)}.`);
-      await loadUsers();
-    } else if (action === 'toggle-active') {
-      const active = btn.dataset.active === 'true';
-      if (!active && !window.confirm('Desativar este usuário? Ele perderá o acesso imediatamente e o e-mail continuará reservado.')) {
-        return;
-      }
-      await request(`/api/users/${encodeURIComponent(id)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ active }),
-      });
-      showMessage(active ? 'Usuário reativado.' : 'Usuário desativado.');
-      await loadUsers();
-    } else if (action === 'delete') {
-      const email = btn.dataset.email || 'este usuário';
-      if (!window.confirm(`Excluir definitivamente ${email}? Esta ação não pode ser desfeita e liberará o e-mail para novo cadastro.`)) {
-        return;
-      }
-      await request(`/api/users/${encodeURIComponent(id)}`, { method: 'DELETE' });
-      showMessage('Usuário excluído definitivamente.');
-      await loadUsers();
-    }
-  } catch (e) {
-    showMessage(e.message, true);
-  } finally {
-    btn.disabled = false;
-  }
-});
-
-el('users-list')?.addEventListener('submit', async (event) => {
-  const form = event.target.closest('form[data-password-form]');
-  if (!form) return;
+editForm.addEventListener('submit', async event => {
   event.preventDefault();
-  clearMessage();
-  const id = form.dataset.passwordForm;
-  const input = form.querySelector('input[name="password"]');
-  const password = input?.value || '';
-  if (!password) {
-    showMessage('Informe a nova senha.', true);
+  const user = editing;
+  if (!user) return;
+  const role = el('edit-role').value;
+  const active = el('edit-active').value === 'true';
+  const password = el('change-password').open ? editForm.elements.password.value : '';
+  if (el('change-password').open && !password) {
+    showMessage('Informe a nova senha ou feche a opção de redefinição.', true);
+    editForm.elements.password.focus();
     return;
   }
-  const submitBtn = form.querySelector('button[type="submit"]');
-  if (submitBtn) submitBtn.disabled = true;
+  const changes = {};
+  if (role !== user.role) changes.role = role;
+  if (active !== user.active) changes.active = active;
+  if (!password && !Object.keys(changes).length) {
+    location.hash = 'lista';
+    return;
+  }
+  if (changes.active === false && !window.confirm(`Desativar o acesso de ${user.name}?`)) return;
+  if (password && user.id === currentUser.id && !window.confirm('Redefinir sua senha encerra suas sessões. Continuar?')) return;
+  clearMessage();
+  const url = '/api/users/' + encodeURIComponent(user.id);
+  const headers = {'Content-Type':'application/json'};
+  const submit = editForm.querySelector('button[type="submit"]');
+  submit.disabled = true;
+  let updated = false;
   try {
-    await request(`/api/users/${encodeURIComponent(id)}/password`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password }),
-    });
-    form.reset();
-    form.hidden = true;
-    showMessage('Senha redefinida. As sessões anteriores do usuário foram encerradas.');
+    if (Object.keys(changes).length) {
+      await request(url, {method:'PATCH', headers, body:JSON.stringify(changes)});
+      Object.assign(user, changes);
+      updated = true;
+      renderUsers();
+    }
+    if (password) {
+      await request(url + '/password', {method:'POST', headers, body:JSON.stringify({password})});
+      if (user.id === currentUser.id) {
+        window.assessorSession?.clear();
+        location.href = '/login';
+        return;
+      }
+    }
+    await returnToUsers(password ? 'Alterações salvas. As sessões anteriores foram encerradas.' : 'Alterações salvas.');
   } catch (e) {
-    showMessage(e.message, true);
+    showMessage(updated ? 'Acesso salvo. Falha ao redefinir a senha. ' + e.message : e.message, true);
   } finally {
-    if (submitBtn) submitBtn.disabled = false;
+    submit.disabled = false;
   }
 });
-
-el('refresh-users')?.addEventListener('click', loadUsers);
 
 el('logout-btn')?.addEventListener('click', async () => {
   window.assessorSession?.clear();
@@ -270,7 +240,6 @@ function updateThemeControl() {
   if (meta) meta.setAttribute('content', dark ? '#151813' : '#f6f7f4');
   if (!themeButton) return;
   themeButton.setAttribute('aria-pressed', String(dark));
-  themeButton.innerHTML = `<i data-lucide="${dark ? 'sun' : 'moon'}"></i><span>${dark ? 'Modo claro' : 'Modo noturno'}</span>`;
   icons();
 }
 function applyTheme(dark) {
@@ -292,8 +261,6 @@ try { privacyOn = localStorage.getItem('assessor-privacy') === '1'; } catch {}
 function updatePrivacyControl() {
   if (!privacyButton) return;
   privacyButton.setAttribute('aria-pressed', String(privacyOn));
-  privacyButton.innerHTML = `<i data-lucide="${privacyOn ? 'eye-off' : 'eye'}"></i><span>${privacyOn ? 'Privacidade ativa' : 'Modo privacidade'}</span>`;
-  icons();
 }
 privacyButton?.addEventListener('click', () => {
   privacyOn = !privacyOn;
@@ -302,4 +269,8 @@ privacyButton?.addEventListener('click', () => {
 });
 updatePrivacyControl();
 
-Promise.all([currentUser ? Promise.resolve() : loadSession(), request('/api/users')]).then(([, data]) => renderUsers(data.users || [])).catch(e => { const container=el('users-list'); if(container) { container.removeAttribute('aria-busy'); container.textContent=e.message || 'Não foi possível carregar usuários.'; } });
+showUserView();
+loadSession().then(loadUsers).catch(e => {
+  el('users-list').removeAttribute('aria-busy');
+  showMessage(e.message, true);
+});
