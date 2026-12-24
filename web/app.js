@@ -189,7 +189,7 @@ function renderHistoryChart(points) {
   const rows = points.map((p, i) => `<div class="line"><time datetime="${safe(p.data_base)}">${dates[i].toLocaleDateString('pt-BR',{timeZone:'UTC'})}</time><b>${values[i] === null ? 'Conversão incompleta' : secondaryMoney(p.value_brl)}</b></div>`);
   const note = values.includes(null) ? '<p class="chart-note">Datas sem conversão completa não entram no traçado.</p>' : '';
   target.innerHTML = (window.Chart ? '<div class="chart-canvas-wrap history-canvas-wrap"><canvas aria-hidden="true"></canvas></div>' : '') +
-    note + `<details ${window.Chart ? '' : 'open'}><summary>Ver valores por mês</summary>${rows.join('')}</details>`;
+    note + `<details ${window.Chart ? '' : 'open'}><summary>Ver valores por mês <i class="accordion-chevron" data-lucide="chevron-down" aria-hidden="true"></i></summary>${rows.join('')}</details>`;
   if (!window.Chart) return;
 
   const compact = new Intl.NumberFormat('pt-BR', {notation:'compact', maximumFractionDigits:1});
@@ -308,8 +308,12 @@ function renderPortfolioView({data:d,data_base,warnings}) {
         const items=positions.filter(p=>p.class===cls);
         const sum = items.some(p => p.value_brl == null) ? null : items.reduce((n, p) => n + Number(p.value_brl), 0);
         const institutions = [...new Set(items.flatMap(item => (item.accounts || []).map(a => a.institution)).filter(Boolean))];
-        const institution = importPanel && institutions.length === 1 ? ' · ' + safe(institutions[0]) : '';
-        return `<details class="asset-class-section"><summary class="asset-class-heading"><div class="class-heading-main"><span class="class-title category-${categoryKey(cls)}">${safe(categoryLabel(cls))}${institution}</span><span class="asset-count-label">${items.length} ${items.length===1?'ativo':'ativos'}</span></div><div class="class-heading-right"><strong>${secondaryMoney(sum)}</strong><i class="accordion-chevron" data-lucide="chevron-down" aria-hidden="true"></i></div></summary><div class="asset-list">${items.map(p=>`<article class="asset-row"><div class="asset-mark category-${categoryKey(p.class)}"><i data-lucide="${categoryIcon(p.class)}"></i></div><div class="asset-main"><strong>${safe(p.asset)}</strong><span>${safe(p.asset_id)} · ${(p.accounts||[]).map(a=>`${safe(a.institution)} / ${safe(a.account)}`).join(', ')}</span></div><div class="asset-value"><strong>${displayMoney(p.value_brl)}</strong><span>${(p.accounts||[]).map(a=>displayOriginal(a.currency,a.value_original)).join(' · ')}</span></div></article>`).join('')}</div></details>`;
+        const countText = `${items.length} ${items.length===1?'ativo':'ativos'}`;
+        const metaText = institutions.length === 1 ? `${safe(institutions[0])} · ${countText}` : countText;
+        const classInfo = classes.find(group => group.label === cls);
+        const pctText = privacyOn ? '' : (classInfo && classInfo.percent != null ? `${safe(classInfo.percent)}%` : '');
+        const key = categoryKey(cls);
+        return `<details class="asset-class-section"><summary class="asset-class-heading"><span class="pos-dot" style="background:var(--category-chart-${key},var(--category-chart-other))" aria-hidden="true"></span><div class="class-heading-main"><span class="class-title category-${key}">${safe(categoryLabel(cls))}</span><span class="asset-count-label">${metaText}</span></div><div class="class-heading-right"><div class="class-heading-nums"><strong>${secondaryMoney(sum)}</strong>${pctText ? `<small class="class-pct">${pctText}</small>` : ''}</div><i class="accordion-chevron" data-lucide="chevron-down" aria-hidden="true"></i></div></summary><div class="asset-list">${items.map(p=>`<article class="asset-row"><div class="asset-mark category-${categoryKey(p.class)}"><i data-lucide="${categoryIcon(p.class)}"></i></div><div class="asset-main"><strong>${safe(p.asset)}</strong><span>${safe(p.asset_id)} · ${(p.accounts||[]).map(a=>`${safe(a.institution)} / ${safe(a.account)}`).join(', ')}</span></div><div class="asset-value"><strong>${displayMoney(p.value_brl)}</strong><span>${(p.accounts||[]).map(a=>displayOriginal(a.currency,a.value_original)).join(' · ')}</span></div></article>`).join('')}</div></details>`;
       }).join('');
     }
   }
@@ -441,7 +445,7 @@ function reviewPositions(rows) {
   }
   return Array.from(groups, ([label, items]) => `
     <details class="review-class">
-      <summary>${safe(label)} <small>${reviewSubtotal(items)}</small></summary>
+      <summary><span>${safe(label)}</span><small>${reviewSubtotal(items)}</small><i class="accordion-chevron" data-lucide="chevron-down" aria-hidden="true"></i></summary>
       ${items.map(row => `<article class="review-position">
         <div><strong>${safe(row.ativo)}</strong><small>${safe(row.ativo_id)} · Conta ${safe(row.conta)}</small></div>
         <div><strong>${displayOriginal(row.moeda, row.valor_mercado)}</strong>
@@ -595,15 +599,8 @@ function updatePrivacyControl(){
   const overview = document.querySelector('[data-page="overview"]');
   if (overview) {
     overview.classList.toggle('private-view', privacyOn);
-    currentPageLink.classList.toggle('active', !privacyOn);
-    if (privacyOn) currentPageLink.removeAttribute('aria-current');
-    else currentPageLink.setAttribute('aria-current', 'page');
-    overview.querySelector('h1').textContent = privacyOn ? 'Privacidade' : 'Visão geral';
-    overview.querySelector('.overview-actions').hidden = privacyOn;
-    el('history-chart').closest('section').hidden = privacyOn;
-    overview.querySelector('.charts-grid').hidden = privacyOn;
-    overview.querySelector('.recent-section a').hidden = privacyOn;
-    el('show-amounts').hidden = !privacyOn;
+    const showBtn = el('show-amounts');
+    if (showBtn) showBtn.hidden = true;
   }
   if(!privacyButton)return;
   privacyButton.setAttribute('aria-pressed',String(privacyOn));

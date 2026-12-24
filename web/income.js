@@ -55,7 +55,7 @@ if (typeof document !== 'undefined') {
     el('income-count').textContent = filtered.length + (filtered.length === 1 ? ' pagamento' : ' pagamentos');
     const first = totals[0][0];
     const last = totals[totals.length - 1][0];
-    el('income-period').textContent = selectedMonth ? toMonth(selectedMonth)
+    el('income-period').textContent = selectedMonth ? `${toMonth(selectedMonth)} · filtrado no gráfico`
       : first === last ? toMonth(first) : toMonth(first) + ' – ' + toMonth(last);
     const split = el('income-split');
     const bar = el('income-bar');
@@ -69,9 +69,15 @@ if (typeof document !== 'undefined') {
       const label = document.createElement('span');
       label.textContent = ['Dividendos', 'JCP', 'Rendimentos'][index];
       label.title = type;
+      const right = document.createElement('div');
+      right.className = 'distribution-values';
       const value = document.createElement('strong');
       value.textContent = showCents(amount);
-      line.append(label, value);
+      const pct = document.createElement('small');
+      pct.className = 'distribution-pct';
+      pct.textContent = privacy || total <= 0n ? '' : `${Math.round((Number(amount) / Number(total)) * 100)}%`;
+      right.append(value, pct);
+      line.append(label, right);
       split.append(line);
       if (!bar.hidden) {
         const segment = document.createElement('span');
@@ -80,17 +86,35 @@ if (typeof document !== 'undefined') {
         bar.append(segment);
       }
     }
-    const picker = el('income-month');
-    picker.replaceChildren();
-    for (const [month] of [[''], ...totals]) {
-      const option = document.createElement('option');
-      option.value = month;
-      option.textContent = month ? toMonth(month) : 'Todos os meses';
-      picker.append(option);
+    const meta = el('income-monthly-meta');
+    const avgTag = el('income-monthly-avg');
+    const chip = el('income-month-chip');
+    const chipLabel = el('income-month-chip-label');
+    const monthCount = totals.length || 1;
+    const periodSum = totals.reduce((acc, [, v]) => acc + v, 0n);
+    const avgCents = periodSum / BigInt(monthCount);
+    if (meta) {
+      meta.textContent = privacy
+        ? ''
+        : `Média mensal: ${showCents(avgCents)} · Total (${totals.length} ${totals.length === 1 ? 'mês' : 'meses'}): ${showCents(periodSum)}`;
     }
-    picker.value = selectedMonth;
+    if (avgTag) {
+      avgTag.hidden = privacy || totals.length <= 1;
+      const span = avgTag.querySelector?.('span');
+      if (span) span.textContent = `Média (${showCents(avgCents)})`;
+    }
+    if (chip && chipLabel) {
+      chip.hidden = !selectedMonth;
+      if (selectedMonth) chipLabel.textContent = toMonth(selectedMonth);
+    }
     el('monthly').hidden = privacy || (totals.length <= 1 && !selectedMonth);
     el('income-chart').hidden = privacy || typeof Chart === 'undefined';
+  }
+
+  function hexToRgba(hex, alpha) {
+    const clean = hex.replace('#', '');
+    const n = parseInt(clean, 16);
+    return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
   }
 
   function render() {
@@ -134,6 +158,8 @@ if (typeof document !== 'undefined') {
     }
     for (const row of filtered.slice((page - 1) * 10, page * 10)) {
       const tr = document.createElement('tr');
+      const typeIndex = TYPES.indexOf(row.movement_type);
+      tr.setAttribute('data-type', String(typeIndex));
       const date = row.movement_date.split('-').reverse().join('/');
       const event = row.movement_type === TYPES[1] ? 'JCP' : row.movement_type;
       for (const value of [date, row.ticker || row.product, event, showCents(centsOf(row))]) {
@@ -152,22 +178,68 @@ if (typeof document !== 'undefined') {
     if (selected.length && typeof Chart !== 'undefined') {
       const dark = document.documentElement.dataset.theme === 'dark';
       const text = dark ? '#b4bbae' : '#60675c';
-      const accent = dark ? '#b8fa37' : '#4b9200';
+      const grid = dark ? 'rgba(255,255,255,0.08)' : 'rgba(21,24,19,0.08)';
+      const avgLineColor = dark ? 'rgba(184,250,55,0.45)' : 'rgba(75,146,0,0.45)';
+      const stackGap = dark ? '#151813' : '#f6f7f4';
+      const typeColors = dark
+        ? { 0: '#b8fa37', 2: '#60a5fa', 1: '#a78bfa' }
+        : { 0: '#52a800', 2: '#2563eb', 1: '#7c3aed' };
+      const byMonthAndType = new Map();
+      for (const row of selected) {
+        const month = row.movement_date.slice(0, 7);
+        if (!byMonthAndType.has(month)) byMonthAndType.set(month, { 0: 0n, 1: 0n, 2: 0n });
+        const bucket = byMonthAndType.get(month);
+        bucket[TYPES.indexOf(row.movement_type)] += centsOf(row);
+      }
+      const order = [0, 2, 1];
+      const names = { 0: 'Dividendos', 2: 'Rendimentos', 1: 'JCP' };
+      const datasets = order.map(idx => ({
+        label: names[idx],
+        data: totals.map(([month]) => Number(byMonthAndType.get(month)?.[idx] || 0n) / 100),
+        cents: totals.map(([month]) => byMonthAndType.get(month)?.[idx] || 0n),
+        maxBarThickness: 42,
+        borderColor: stackGap,
+        borderWidth: 1.5,
+        borderRadius: 5,
+        backgroundColor: totals.map(([month]) => {
+          const base = typeColors[idx];
+          return selectedMonth && month !== selectedMonth ? hexToRgba(base, 0.28) : base;
+        }),
+      }));
+      const avgValue = totals.length
+        ? Number(totals.reduce((acc, [, cents]) => acc + cents, 0n)) / 100 / totals.length
+        : 0;
+      const avgLinePlugin = {
+        id: 'assessorAvgLine',
+        afterDatasetsDraw(c) {
+          if (totals.length <= 1 || avgValue <= 0) return;
+          const { ctx, chartArea, scales } = c;
+          if (!chartArea || !scales?.y) return;
+          const y = scales.y.getPixelForValue(avgValue);
+          if (y < chartArea.top || y > chartArea.bottom) return;
+          ctx.save();
+          ctx.setLineDash([5, 4]);
+          ctx.strokeStyle = avgLineColor;
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(chartArea.left, y);
+          ctx.lineTo(chartArea.right, y);
+          ctx.stroke();
+          ctx.restore();
+        },
+      };
       chart = new Chart(el('income-chart'), {
         type: 'bar',
+        plugins: [avgLinePlugin],
         data: {
           labels: totals.map(([month]) => month.slice(5) + '/' + month.slice(0, 4)),
-          datasets: [{
-            label: 'Proventos',
-            data: totals.map(([, cents]) => Number(cents) / 100),
-            maxBarThickness: 48,
-            backgroundColor: totals.map(([month]) => selectedMonth && month !== selectedMonth ? text : accent)
-          }]
+          datasets,
         },
         options: {
           responsive: true,
           maintainAspectRatio: false,
           animation: false,
+          interaction: { mode: 'index', intersect: false },
           onClick: (_event, elements) => {
             if (!elements.length) return;
             const month = totals[elements[0].index][0];
@@ -176,14 +248,23 @@ if (typeof document !== 'undefined') {
             queueMicrotask(render);
           },
           plugins: {
-            legend: {display:false},
-            tooltip: {callbacks:{ label: ctx => showCents(totals[ctx.dataIndex][1]) }}
+            legend: { display: false },
+            tooltip: {
+              filter: item => item.parsed.y > 0,
+              callbacks: {
+                label: ctx => `${ctx.dataset.label}: ${showCents(ctx.dataset.cents[ctx.dataIndex])}`,
+                footer: items => {
+                  if (!items.length) return '';
+                  return `Total: ${showCents(totals[items[0].dataIndex][1])}`;
+                },
+              },
+            },
           },
           scales: {
-            x: {ticks:{color:text,maxRotation:0,maxTicksLimit:6}, grid:{display:false}},
-            y: {ticks:{color:text,maxTicksLimit:5,callback:value=>money(value)}}
-          }
-        }
+            x: { stacked: true, ticks: { color: text, maxRotation: 0, maxTicksLimit: 6 }, grid: { display: false } },
+            y: { stacked: true, ticks: { color: text, maxTicksLimit: 5, callback: value => money(value) }, grid: { color: grid } },
+          },
+        },
       });
     } else if (selected.length && !privacy) {
       el('income-status').textContent = 'Gráfico indisponível. Consulte os valores no histórico.';
@@ -212,10 +293,12 @@ if (typeof document !== 'undefined') {
     finally { if (seq === sequence) el('income-loading').hidden = true; }
   }
   el('monthly').addEventListener('toggle', () => {
+    const label = el('monthly-toggle-label');
+    if (label) label.textContent = el('monthly').open ? 'Ocultar evolução mensal' : 'Ver por mês';
     if (el('monthly').open) chart?.resize();
   });
-  el('income-month').addEventListener('change', e => {
-    selectedMonth = e.target.value;
+  el('income-month-chip')?.addEventListener('click', () => {
+    selectedMonth = '';
     page = 1;
     render();
   });

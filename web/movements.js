@@ -27,6 +27,9 @@ let lastIncomeTotal = '0.00';
 let pendingPreview = null;
 let loadSeq = 0;
 let isBusyImport = false;
+const PAGE_SIZE = 10;
+let page = 1;
+let lastPageCount = 1;
 
 function makeEl(tag, className, text) {
   const node = document.createElement(tag);
@@ -200,26 +203,74 @@ function renderIncomeCard() {
 
 function renderMovements() {
   const container = el('mov-content');
+  const countNode = el('mov-count');
+  const pagination = el('mov-pagination');
   if (!container) return;
   container.textContent = '';
 
+  if (countNode) {
+    countNode.textContent = lastMovements.length
+      ? `${lastMovements.length} ${lastMovements.length === 1 ? 'registro' : 'registros'}`
+      : '';
+  }
+
   if (!lastMovements.length) {
+    if (pagination) pagination.hidden = true;
     container.appendChild(makeEl('p', 'rec-empty', 'Nenhuma movimentação encontrada para os filtros selecionados.'));
     return;
   }
 
-  for (const m of lastMovements) {
+  const pageCount = Math.max(1, Math.ceil(lastMovements.length / PAGE_SIZE));
+  lastPageCount = pageCount;
+  page = Math.min(page, pageCount);
+  const startIdx = (page - 1) * PAGE_SIZE;
+  const endIdx = Math.min(startIdx + PAGE_SIZE, lastMovements.length);
+  const pageItems = lastMovements.slice(startIdx, endIdx);
+
+  if (pagination) {
+    pagination.hidden = pageCount <= 1;
+    el('mov-first').disabled = page === 1;
+    el('mov-prev').disabled = page === 1;
+    el('mov-next').disabled = page === pageCount;
+    el('mov-last').disabled = page === pageCount;
+    el('mov-page').textContent = `${startIdx + 1}–${endIdx} de ${lastMovements.length}`;
+    const pagesWrap = el('mov-pages');
+    if (pagesWrap) {
+      pagesWrap.replaceChildren();
+      const firstPage = Math.max(1, Math.min(page - 1, pageCount - 2));
+      const lastPage = Math.min(pageCount, firstPage + 2);
+      for (let p = firstPage; p <= lastPage; p++) {
+        const btn = makeEl('button', p === page ? 'sel' : '', String(p));
+        btn.type = 'button';
+        btn.setAttribute('aria-label', `Página ${p}`);
+        if (p === page) btn.setAttribute('aria-current', 'page');
+        btn.addEventListener('click', () => { if (page !== p) { page = p; renderMovements(); } });
+        pagesWrap.append(btn);
+      }
+    }
+  }
+
+  for (const m of pageItems) {
     const item = makeEl('details', 'movement');
     const summary = makeEl('summary');
-    const asset = makeEl('div');
-    asset.appendChild(makeEl('strong', '', m.ticker || m.product));
+    const kind = m.event_type === 'buy' ? 'buy' : m.event_type === 'sell' ? 'sell' : 'income';
+    const badgeIcon = kind === 'buy' ? 'arrow-up-right' : kind === 'sell' ? 'arrow-down-right' : 'coins';
+    const badge = makeEl('span', `mov-badge mov-badge-${kind}`);
+    badge.setAttribute('aria-hidden', 'true');
+    badge.appendChild(makeIcon(badgeIcon));
+
+    const asset = makeEl('div', 'mov-main');
+    const titleRow = makeEl('div', 'mov-title-row');
+    titleRow.appendChild(makeEl('strong', '', m.ticker || m.product));
     const event = m.movement_type === 'Juros Sobre Capital Próprio' ? 'JCP' : m.movement_type || EVENT_LABELS[m.event_type] || m.event_type;
-    asset.appendChild(makeEl('small', '', `${formatDateBR(m.movement_date)} · ${event}`));
-    const value = makeEl('div');
+    titleRow.appendChild(makeEl('span', `mov-tag mov-tag-${kind}`, event));
+    asset.append(titleRow, makeEl('small', '', formatDateBR(m.movement_date)));
+
+    const value = makeEl('div', 'mov-amount');
     value.appendChild(makeEl('strong', '', formatBRL(m.operation_value)));
     const description = m.event_type === 'income' ? m.institution : formatQuantity(m.quantity) + (Number(m.quantity) === 1 ? ' unidade' : ' unidades');
     value.appendChild(makeEl('small', '', description || '—'));
-    summary.append(asset, value, makeIcon('chevron-down'));
+    summary.append(badge, asset, value, makeIcon('chevron-down'));
     const detail = makeEl('dl');
     for (const [name, text] of [
       ['Produto', m.product],
@@ -477,9 +528,15 @@ el('mov-import-form')?.addEventListener('submit', async (event) => {
   }
 });
 
+el('mov-first')?.addEventListener('click', () => { if (page > 1) { page = 1; renderMovements(); } });
+el('mov-prev')?.addEventListener('click', () => { if (page > 1) { page--; renderMovements(); } });
+el('mov-next')?.addEventListener('click', () => { if (page < lastPageCount) { page++; renderMovements(); } });
+el('mov-last')?.addEventListener('click', () => { if (page < lastPageCount) { page = lastPageCount; renderMovements(); } });
+
 el('mov-filters')?.addEventListener('submit', (event) => {
   event.preventDefault();
   clearMessage();
+  page = 1;
   loadMovements();
 });
 

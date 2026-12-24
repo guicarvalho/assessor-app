@@ -62,23 +62,47 @@ let users = [];
 let editing = null;
 const editForm = el('manage-user-form');
 
+function userInitials(name) {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
 function renderUsers() {
   const container = el('users-list');
+  const countNode = el('users-count');
+  if (countNode) {
+    countNode.textContent = users.length
+      ? `${users.length} ${users.length === 1 ? 'usuário' : 'usuários'}`
+      : '';
+  }
   if (!users.length) {
     container.textContent = 'Nenhum usuário cadastrado.';
     return;
   }
   container.innerHTML = users.map(user => {
     const self = currentUser.id === user.id;
+    const isOwner = user.role === 'owner';
     const manage = '#gerenciar/' + encodeURIComponent(user.id);
-    return `<article class="access-row">
-      <div class="access-name"><strong>${safe(user.name)}</strong><small>${safe(user.email)}</small></div>
-      <div class="access-meta ${self || !user.active ? 'muted' : ''}">
-        <span class="access-role ${user.role === 'owner' ? 'owner' : ''}">${roleLabel(user.role)}</span>
-        <a href="${safe(manage)}" aria-label="Gerenciar acesso de ${safe(user.name)}${user.active ? '' : ', desativado'}">${self ? 'Você' : user.active ? 'Gerenciar' : 'Desativado'}</a>
+    const avatarClass = isOwner ? 'access-avatar owner' : user.active ? 'access-avatar' : 'access-avatar muted';
+    const actionHtml = self
+      ? `<a class="access-action muted" href="${safe(manage)}" aria-label="Gerenciar seu acesso, ${safe(user.name)}">Você</a>`
+      : user.active
+        ? `<a class="access-action manage" href="${safe(manage)}" aria-label="Gerenciar acesso de ${safe(user.name)}">Gerenciar <i data-lucide="chevron-right" aria-hidden="true"></i></a>`
+        : `<a class="access-action muted" href="${safe(manage)}" aria-label="Gerenciar acesso de ${safe(user.name)}, desativado">Desativado</a>`;
+    return `<article class="access-row${user.active ? '' : ' is-disabled'}">
+      <div class="access-user">
+        <span class="${avatarClass}" aria-hidden="true">${safe(userInitials(user.name))}</span>
+        <div class="access-name"><strong>${safe(user.name)}</strong><small>${safe(user.email)}</small></div>
+      </div>
+      <div class="access-meta">
+        <span class="access-role${isOwner ? ' owner' : ''}">${roleLabel(user.role)}</span>
+        ${actionHtml}
       </div>
     </article>`;
   }).join('');
+  icons();
 }
 
 function showUserView() {
@@ -180,8 +204,22 @@ editForm.addEventListener('submit', async event => {
     location.hash = 'lista';
     return;
   }
-  if (changes.active === false && !window.confirm(`Desativar o acesso de ${user.name}?`)) return;
-  if (password && user.id === currentUser.id && !window.confirm('Redefinir sua senha encerra suas sessões. Continuar?')) return;
+  if (changes.active === false) {
+    const ok = await window.assessorConfirm({
+      title: 'Desativar acesso?',
+      message: `O usuário ${user.name} perderá o acesso à carteira imediatamente.`,
+      confirmLabel: 'Desativar',
+    });
+    if (!ok) return;
+  }
+  if (password && user.id === currentUser.id) {
+    const ok = await window.assessorConfirm({
+      title: 'Redefinir sua senha?',
+      message: 'Suas sessões ativas serão encerradas e você precisará entrar novamente.',
+      confirmLabel: 'Redefinir',
+    });
+    if (!ok) return;
+  }
   clearMessage();
   const url = '/api/users/' + encodeURIComponent(user.id);
   const headers = {'Content-Type':'application/json'};
