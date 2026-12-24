@@ -103,6 +103,7 @@ func newMux(db *sql.DB, authStore auth.Store, recStore recommendations.Store, mo
 		"logo-dark.svg",
 		"logo-light.svg",
 		"icon.svg",
+		"apple-touch-icon.png",
 		"icon-192.png",
 		"icon-512.png",
 		"manifest.webmanifest",
