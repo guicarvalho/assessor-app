@@ -707,20 +707,27 @@ async function loadRecommendations() {
   const seq = ++loadSeq;
   const container = el('recs-list');
   const qs = currentFilter ? `?status=${encodeURIComponent(currentFilter)}` : '';
-  container?.setAttribute('aria-busy', 'true');
+  const loadingTimer = window.setTimeout(() => {
+    if (seq === loadSeq) container?.setAttribute('aria-busy', 'true');
+  }, 150);
   try {
     const data = await request(`/api/recommendations${qs}`);
     if (seq !== loadSeq) return;
+    window.clearTimeout(loadingTimer);
     renderRecommendations(data.recommendations || []);
   } catch (e) {
     if (seq !== loadSeq) return;
+    window.clearTimeout(loadingTimer);
     if (container) {
       container.textContent = '';
       const p = makeEl('p', 'alert', e.message);
       p.setAttribute('role', 'alert');
       container.appendChild(p);
     }
-  } finally { if (seq === loadSeq) container?.removeAttribute('aria-busy'); }
+  } finally {
+    window.clearTimeout(loadingTimer);
+    if (seq === loadSeq) container?.removeAttribute('aria-busy');
+  }
 }
 
 el('add-item-btn')?.addEventListener('click', () => {
@@ -850,9 +857,13 @@ updatePrivacyControl();
 
 resetForm();
 showRecommendationView();
-loadSession().then(loadRecommendations).catch((e) => {
+loadSession().catch((e) => {
   if (e?.message === 'Sessão expirada.') return;
-  const msg = e?.message || 'Não foi possível carregar a sessão.';
+  showMessage(e?.message || 'Não foi possível carregar a sessão.', true);
+});
+loadRecommendations().catch((e) => {
+  if (e?.message === 'Sessão expirada.') return;
+  const msg = e?.message || 'Não foi possível carregar as recomendações.';
   showMessage(msg, true);
   const container = el('recs-list');
   if (container) {

@@ -322,11 +322,15 @@ async function loadMovements() {
   }
 
   const seq = ++loadSeq;
-  container?.setAttribute('aria-busy', 'true');
-  el('mov-income-total')?.setAttribute('aria-busy', 'true');
+  const loadingTimer = window.setTimeout(() => {
+    if (seq !== loadSeq) return;
+    container?.setAttribute('aria-busy', 'true');
+    el('mov-income-total')?.setAttribute('aria-busy', 'true');
+  }, 150);
   try {
     const data = await request(`/api/movements${qs}`);
     if (seq !== loadSeq) return;
+    window.clearTimeout(loadingTimer);
     lastMovements = Array.isArray(data.movements) ? data.movements : [];
     lastIncomeTotal = data.income_total_brl || '0.00';
     const filters = new URLSearchParams(qs);
@@ -341,6 +345,7 @@ async function loadMovements() {
     renderMovements();
   } catch (e) {
     if (seq !== loadSeq) return;
+    window.clearTimeout(loadingTimer);
     if (container) {
       container.textContent = '';
       const p = makeEl('p', 'alert', e.message);
@@ -348,6 +353,7 @@ async function loadMovements() {
       container.appendChild(p);
     }
   } finally {
+    window.clearTimeout(loadingTimer);
     if (seq === loadSeq) {
       container?.removeAttribute('aria-busy');
       el('mov-income-total')?.removeAttribute('aria-busy');
@@ -611,9 +617,13 @@ if (privacyOn) {
   if (totalNode) totalNode.textContent = MASK;
 }
 
-loadSession().then(loadMovements).catch((e) => {
+loadSession().catch((e) => {
   if (e?.message === 'Sessão expirada.') return;
-  const msg = e?.message || 'Não foi possível carregar a sessão.';
+  showMessage(e?.message || 'Não foi possível carregar a sessão.', true);
+});
+loadMovements().catch((e) => {
+  if (e?.message === 'Sessão expirada.') return;
+  const msg = e?.message || 'Não foi possível carregar as movimentações.';
   showMessage(msg, true);
   el('mov-income-total')?.removeAttribute('aria-busy');
   const container = el('mov-content');

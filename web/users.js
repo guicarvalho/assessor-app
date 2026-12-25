@@ -141,17 +141,20 @@ async function returnToUsers(message) {
 }
 window.addEventListener('hashchange', showUserView);
 
-async function loadUsers() {
+async function loadUsers(sessionPromise = null) {
   const container = el('users-list');
-  container.setAttribute('aria-busy', 'true');
+  const loadingTimer = window.setTimeout(() => container.setAttribute('aria-busy', 'true'), 150);
   try {
-    const data = await request('/api/users');
+    const [data] = await Promise.all([request('/api/users'), sessionPromise]);
+    window.clearTimeout(loadingTimer);
     users = data.users || [];
     renderUsers();
     if (location.hash.startsWith('#gerenciar/')) showUserView();
   } catch (e) {
+    window.clearTimeout(loadingTimer);
     container.innerHTML = `<p class="alert" role="alert">${safe(e.message)}</p>`;
   } finally {
+    window.clearTimeout(loadingTimer);
     container.removeAttribute('aria-busy');
   }
 }
@@ -308,7 +311,11 @@ privacyButton?.addEventListener('click', () => {
 updatePrivacyControl();
 
 showUserView();
-loadSession().then(loadUsers).catch(e => {
+const bootSession = loadSession();
+bootSession.catch(e => {
+  showMessage(e.message, true);
+});
+loadUsers(bootSession).catch(e => {
   el('users-list').removeAttribute('aria-busy');
   showMessage(e.message, true);
 });

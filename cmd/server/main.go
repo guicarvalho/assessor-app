@@ -63,8 +63,15 @@ func newMux(db *sql.DB, authStore auth.Store, recStore recommendations.Store, mo
 	serveWebFile := func(name string) http.Handler {
 		fullPath := filepath.Join(webDir, name)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if name == "lucide-0.468.0-subset.min.js" {
+			switch name {
+			case "lucide-0.468.0-subset.min.js", "chart-4.4.7.umd.min.js":
 				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			case "tokens.css", "style.css", "mobile.css", "sidebar.js", "password-toggle.js", "login.js",
+				"logo-dark.svg", "logo-light.svg", "icon.svg", "apple-touch-icon.png", "icon-192.png", "icon-512.png",
+				"manifest.webmanifest":
+				w.Header().Set("Cache-Control", "public, max-age=300, stale-while-revalidate=86400")
+			case "sw.js":
+				w.Header().Set("Cache-Control", "no-cache")
 			}
 			f, err := os.Open(fullPath)
 			if err != nil {
@@ -107,6 +114,7 @@ func newMux(db *sql.DB, authStore auth.Store, recStore recommendations.Store, mo
 		"sidebar.js",
 		"password-toggle.js",
 		"lucide-0.468.0-subset.min.js",
+		"chart-4.4.7.umd.min.js",
 		"login.js",
 		"logo-dark.svg",
 		"logo-light.svg",

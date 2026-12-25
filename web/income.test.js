@@ -40,9 +40,12 @@ test('estados, texto externo e privacidade preservam tabela e gráfico', async (
   class Chart { constructor(canvas, options) { chart = options; } destroy() {} }
   const document = { getElementById: id => nodes[id], createElement: () => new Element(), documentElement: { dataset: {} } };
   const fetch = url => { requests.push(url); return url.startsWith('/api/auth/me') ? Promise.resolve({ json: async () => ({}) }) : pending; };
-  const context = { document, window: {}, localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, fetch, Chart, URLSearchParams, Intl, BigInt, queueMicrotask, location: {} };
+  const timers = [];
+  const context = { document, window: {}, localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, fetch, Chart, URLSearchParams, Intl, BigInt, queueMicrotask, setTimeout: fn => { timers.push(fn); return timers.length; }, clearTimeout: id => { timers[id - 1] = null; }, location: {} };
   vm.runInNewContext(fs.readFileSync(require.resolve('./income.js'), 'utf8'), context);
   nodes['privacy-toggle'].events.click();
+  // Loading só é exibido após o atraso de 150ms.
+  for (const fn of timers) fn?.();
   assert.equal(nodes['income-status'].textContent, 'Carregando proventos…');
   assert.equal(nodes['income-loading'].hidden, false);
   resolveFetch({ ok: true, json: async () => ({ movements: [{ movement_date: '2026-02-01', movement_type: 'Dividendo', ticker: '<img>', operation_value: '9999999999999999.99' }, { movement_date: '2026-03-05', movement_type: 'Dividendo', ticker: 'VALE3', operation_value: '12.00' }] }) });
@@ -109,7 +112,7 @@ test('pagina dez registros e volta à primeira página ao selecionar um mês', a
   class Chart { constructor(canvas, options) { chart = options; } destroy() {} }
   const document = { getElementById: id => nodes[id], createElement: () => new Element(), documentElement: {dataset:{}} };
   const fetch = url => Promise.resolve({ok: true, json: async () => url.startsWith('/api/auth/me') ? {} : {movements}});
-  vm.runInNewContext(fs.readFileSync(require.resolve('./income.js'), 'utf8'), {document, window:{}, localStorage:{getItem:()=>null}, fetch, Chart, URLSearchParams, Intl, BigInt, queueMicrotask, location:{}});
+  vm.runInNewContext(fs.readFileSync(require.resolve('./income.js'), 'utf8'), {document, window:{}, localStorage:{getItem:()=>null}, fetch, Chart, URLSearchParams, Intl, BigInt, queueMicrotask, setTimeout:()=>1, clearTimeout(){}, location:{}});
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(nodes['income-rows'].children.length, 10);
   assert.equal(nodes['income-page'].textContent, '1–10 de 21');
