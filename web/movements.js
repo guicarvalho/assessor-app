@@ -262,13 +262,18 @@ function renderMovements() {
     const asset = makeEl('div', 'mov-main');
     const titleRow = makeEl('div', 'mov-title-row');
     titleRow.appendChild(makeEl('strong', '', m.ticker || m.product));
-    const event = m.movement_type === 'Juros Sobre Capital Próprio' ? 'JCP' : m.movement_type || EVENT_LABELS[m.event_type] || m.event_type;
+    const shortMovementLabel = {
+      'Juros Sobre Capital Próprio': 'JCP',
+      'Dividendo': 'Div.',
+      'Rendimento': 'Rend.',
+    };
+    const event = shortMovementLabel[m.movement_type] || m.movement_type || EVENT_LABELS[m.event_type] || m.event_type;
     titleRow.appendChild(makeEl('span', `mov-tag mov-tag-${kind}`, event));
     asset.append(titleRow, makeEl('small', '', formatDateBR(m.movement_date)));
 
     const value = makeEl('div', 'mov-amount');
     value.appendChild(makeEl('strong', '', formatBRL(m.operation_value)));
-    const description = m.event_type === 'income' ? m.institution : formatQuantity(m.quantity) + (Number(m.quantity) === 1 ? ' unidade' : ' unidades');
+    const description = m.event_type === 'income' ? m.institution : `${formatQuantity(m.quantity)} un.`;
     value.appendChild(makeEl('small', '', description || '—'));
     summary.append(badge, asset, value, makeIcon('chevron-down'));
     const detail = makeEl('dl');

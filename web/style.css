@@ -1800,17 +1800,17 @@ input[type="date"]::-webkit-calendar-picker-indicator,
   cursor:pointer;
 }
 
-/* Botão primário "Selecionar arquivo" com ícone Lucide upload (padrão Doop) */
+/* Botão secundário "Selecionar arquivo" com ícone Lucide upload (padrão Doop) */
 .file-area .file-picker {
   gap:8px;
-  background:var(--accent);
-  color:#151813;
-  border-color:transparent;
+  background:var(--surface);
+  color:inherit;
+  border:1px solid var(--divider);
   font-weight:700;
 }
 .file-area .file-picker:hover {
-  background:#a9eb29;
-  border-color:transparent;
+  background:var(--page-bg);
+  border-color:var(--secondary-text);
 }
 .file-area .file-picker svg {
   width:17px;
@@ -1993,4 +1993,50 @@ input[type="date"]::-webkit-calendar-picker-indicator,
   #income-split .distribution-row span {white-space:nowrap}
   .access-meta {flex-direction:column;align-items:flex-end;gap:6px}
   .access-action {min-width:0;font-size:13px}
+}
+
+/* Alinhamento fino mobile com o protótipo Doop (v0.3) */
+#rec-kpis .label-mobile {display:none}
+@media(max-width:900px) {
+  /* Bottom nav com colunas equilibradas (preservando rótulo de Recomendações) */
+  .app-shell .sidebar .nav-list:has(.more-toggle) {
+    grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(94px,1.15fr) minmax(0,1fr);
+  }
+  /* Visão geral: competência e atualizar na mesma linha + coluna de instituição fluida */
+  [data-page="overview"] .overview-actions {flex-wrap:nowrap;gap:8px}
+  [data-page="overview"] .overview-actions label {flex:1;min-width:0}
+  [data-page="overview"] .overview-actions select {width:100%;max-width:176px}
+  #institution-chart .institution-list li {grid-template-columns:minmax(48px,max-content) minmax(40px,1fr) auto}
+  /* CTAs primários full-width abaixo do cabeçalho no mobile */
+  :is([data-page="recommendations"],[data-page="users"]) #list-actions {width:100%}
+  :is([data-page="recommendations"],[data-page="users"]) #list-actions .primary-action,
+  #movements-view .heading .import-action {width:100%;justify-content:center}
+  /* Recomendações: rótulo abreviado no KPI e detalhes expandidos em pilha limpa */
+  #rec-kpis .label-desktop {display:none}
+  #rec-kpis .label-mobile {display:inline}
+  #recs-list .rec-details {margin-left:0}
+  /* Movimentações: card de filtros separado e lista compacta sem chevron redundante */
+  #movements-view .mov-filters-card .mov-filters {margin-bottom:0}
+  #movements-view .movement summary {grid-template-columns:auto minmax(0,1fr) auto}
+  #movements-view .movement summary > svg {display:none}
+  /* Paginação fluida no mobile para nunca estourar em 360px–390px */
+  #income-pagination,
+  #mov-pagination,
+  .pages {gap:8px}
+  #income-pagination small,
+  #mov-pagination small,
+  .pages small {width:100%;margin-right:0}
+  .pages-controls {width:100%;justify-content:flex-start;gap:4px;min-width:0}
+  .pages-numbers {display:contents}
+  #income-pagination button,
+  #mov-pagination button,
+  .pages button {
+    flex:1 1 0;
+    width:auto;
+    min-width:34px;
+    max-width:44px;
+    height:42px;
+    min-height:42px;
+    font-size:13px;
+  }
 }

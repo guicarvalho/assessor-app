@@ -96,7 +96,7 @@ if (typeof document !== 'undefined') {
     if (meta) {
       meta.textContent = privacy
         ? ''
-        : `Média mensal: ${showCents(avgCents)} · Total (${totals.length} ${totals.length === 1 ? 'mês' : 'meses'}): ${showCents(periodSum)}`;
+        : `Média: ${showCents(avgCents)}/mês · ${totals.length} ${totals.length === 1 ? 'mês' : 'meses'}`;
     }
     if (avgTag) {
       avgTag.hidden = privacy || totals.length <= 1;
@@ -161,7 +161,12 @@ if (typeof document !== 'undefined') {
       const typeIndex = TYPES.indexOf(row.movement_type);
       tr.setAttribute('data-type', String(typeIndex));
       const date = row.movement_date.split('-').reverse().join('/');
-      const event = row.movement_type === TYPES[1] ? 'JCP' : row.movement_type;
+      const shortIncomeLabel = {
+        'Dividendo': 'Div.',
+        'Juros Sobre Capital Próprio': 'JCP',
+        'Rendimento': 'Rend.',
+      };
+      const event = shortIncomeLabel[row.movement_type] || row.movement_type;
       for (const value of [date, row.ticker || row.product, event, showCents(centsOf(row))]) {
         const td = document.createElement('td');
         td.textContent = value || '—';
@@ -228,11 +233,19 @@ if (typeof document !== 'undefined') {
           ctx.restore();
         },
       };
+      const shortMonth = new Intl.DateTimeFormat('pt-BR', { month: 'short', timeZone: 'UTC' });
+      const sameYear = totals.length > 0 && totals.every(([month]) => month.slice(0, 4) === totals[0][0].slice(0, 4));
       chart = new Chart(el('income-chart'), {
         type: 'bar',
         plugins: [avgLinePlugin],
         data: {
-          labels: totals.map(([month]) => month.slice(5) + '/' + month.slice(0, 4)),
+          labels: totals.map(([month]) => {
+            if (sameYear || totals.length <= 6) {
+              const name = shortMonth.format(new Date(month + '-01T12:00:00Z')).replace('.', '');
+              return name.charAt(0).toUpperCase() + name.slice(1);
+            }
+            return month.slice(5) + '/' + month.slice(0, 4);
+          }),
           datasets,
         },
         options: {
