@@ -11,12 +11,17 @@ import (
 	"time"
 
 	"assessor/internal/auth"
+	"assessor/internal/exchange"
 	"assessor/internal/movements"
+	"assessor/internal/portfolio"
 	"assessor/internal/recommendations"
 )
 
 type stubAuthStore struct {
-	sessions map[string]auth.User
+	sessions        map[string]auth.User
+	users           []auth.User
+	getSessionCalls int
+	listUsersCalls  int
 }
 
 func (s *stubAuthStore) Authenticate(context.Context, string, string) (auth.User, error) {
@@ -26,6 +31,7 @@ func (s *stubAuthStore) CreateSession(context.Context, string) (string, time.Tim
 	return "new-tok", time.Now().UTC().Add(auth.SessionTTL), nil
 }
 func (s *stubAuthStore) GetSessionUser(_ context.Context, rawToken string) (auth.User, error) {
+	s.getSessionCalls++
 	if u, ok := s.sessions[rawToken]; ok {
 		return u, nil
 	}
@@ -33,7 +39,13 @@ func (s *stubAuthStore) GetSessionUser(_ context.Context, rawToken string) (auth
 }
 func (s *stubAuthStore) DeleteSession(context.Context, string) error { return nil }
 func (s *stubAuthStore) ListUsers(context.Context) ([]auth.User, error) {
-	return []auth.User{}, nil
+	s.listUsersCalls++
+	if s.users == nil {
+		return []auth.User{}, nil
+	}
+	out := make([]auth.User, len(s.users))
+	copy(out, s.users)
+	return out, nil
 }
 func (s *stubAuthStore) CreateUser(context.Context, string, string, string, string) (auth.User, error) {
 	return auth.User{}, auth.ErrInvalidInput
@@ -44,9 +56,12 @@ func (s *stubAuthStore) UpdateUser(context.Context, string, *string, *bool) (aut
 func (s *stubAuthStore) ResetPassword(context.Context, string, string) error { return auth.ErrNotFound }
 func (s *stubAuthStore) DeleteUser(context.Context, string) error            { return auth.ErrNotFound }
 
-type stubRecommendationsStore struct{}
+type stubRecommendationsStore struct {
+	listCalls int
+}
 
 func (s *stubRecommendationsStore) List(context.Context, string) ([]recommendations.Recommendation, error) {
+	s.listCalls++
 	return []recommendations.Recommendation{}, nil
 }
 func (s *stubRecommendationsStore) Create(_ context.Context, in recommendations.CreateInput, _, authorName string) (recommendations.Recommendation, error) {
@@ -64,7 +79,9 @@ func (s *stubRecommendationsStore) UpdateStatus(_ context.Context, id, status st
 }
 func (s *stubRecommendationsStore) Delete(context.Context, string) error { return nil }
 
-type stubMovementsStore struct{}
+type stubMovementsStore struct {
+	listCalls int
+}
 
 func (s *stubMovementsStore) FindExistingHashes(context.Context, []string) (map[string]bool, error) {
 	return map[string]bool{}, nil
@@ -73,6 +90,7 @@ func (s *stubMovementsStore) InsertBatch(context.Context, []movements.Movement) 
 	return 0, nil
 }
 func (s *stubMovementsStore) List(context.Context, movements.ListFilter) (movements.ListResult, error) {
+	s.listCalls++
 	return movements.ListResult{
 		Movements:      []movements.Movement{},
 		IncomeTotalBRL: "0.00",
@@ -84,31 +102,31 @@ func makeStubWebDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	files := map[string]string{
-		"index.html":           "<html>index</html>",
-		"positions.html":       "<html>positions</html>",
-		"recommendations.html": "<html>recommendations</html>",
-		"income.html":          "<html>income</html>",
-		"income.js":            "console.log(1)",
-		"movements.html":       "<html>movements</html>",
-		"login.html":           "<html>login</html>",
-		"users.html":           "<html>users</html>",
-		"app.js":               "console.log('app')",
-		"recommendations.js":   "console.log('recommendations')",
-		"movements.js":         "console.log('movements')",
-		"login.js":             "console.log('login')",
-		"users.js":             "console.log('users')",
-		"style.css":            "body{}",
-		"sidebar.js":           "",
+		"index.html":                   "<html>index</html>",
+		"positions.html":               "<html>positions</html>",
+		"recommendations.html":         "<html>recommendations</html>",
+		"income.html":                  "<html>income</html>",
+		"income.js":                    "console.log(1)",
+		"movements.html":               "<html>movements</html>",
+		"login.html":                   "<html>login</html>",
+		"users.html":                   "<html>users</html>",
+		"app.js":                       "console.log('app')",
+		"recommendations.js":           "console.log('recommendations')",
+		"movements.js":                 "console.log('movements')",
+		"login.js":                     "console.log('login')",
+		"users.js":                     "console.log('users')",
+		"style.css":                    "body{}",
+		"sidebar.js":                   "",
 		"lucide-0.468.0-subset.min.js": "window.lucide = {};",
-		"carteira.csv":         "data_base;ativo\n",
-		"logo-dark.svg":        "<svg/>",
-		"logo-light.svg":       "<svg/>",
-		"icon.svg":             "<svg/>",
-		"apple-touch-icon.png": "png",
-		"icon-192.png":         "png",
-		"icon-512.png":         "png",
-		"manifest.webmanifest": "{}",
-		"sw.js":                "// sw",
+		"carteira.csv":                 "data_base;ativo\n",
+		"logo-dark.svg":                "<svg/>",
+		"logo-light.svg":               "<svg/>",
+		"icon.svg":                     "<svg/>",
+		"apple-touch-icon.png":         "png",
+		"icon-192.png":                 "png",
+		"icon-512.png":                 "png",
+		"manifest.webmanifest":         "{}",
+		"sw.js":                        "// sw",
 	}
 	for name, content := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
@@ -128,7 +146,8 @@ func TestAccessMatrix(t *testing.T) {
 	imp := &imports{pending: map[string]preview{}}
 	recStore := &stubRecommendationsStore{}
 	movStore := &stubMovementsStore{}
-	handler := newMux(nil, store, recStore, movStore, imp, makeStubWebDir(t))
+	portfolioCache := portfolio.NewCachedService(nil, exchange.NewCachedClient(exchange.Client{}, exchange.DefaultCacheTTL, nil), exchange.DefaultCacheTTL, nil)
+	handler := newMux(nil, store, recStore, movStore, portfolioCache, imp, makeStubWebDir(t))
 
 	doReq := func(method, target, token, body string) *httptest.ResponseRecorder {
 		var rBody *strings.Reader
@@ -447,4 +466,121 @@ func TestStaticWebAssets(t *testing.T) {
 			t.Fatalf("web/sw.js must not cache authenticated responses")
 		}
 	})
+}
+
+func TestAuthAndUsersStayLiveWithoutCache(t *testing.T) {
+	authStore := &stubAuthStore{
+		sessions: map[string]auth.User{
+			"owner-tok": {ID: "1", Name: "Owner V1", Email: "o@ex.com", Role: auth.RoleOwner, Active: true},
+		},
+		users: []auth.User{
+			{ID: "1", Name: "Owner V1", Email: "o@ex.com", Role: auth.RoleOwner, Active: true},
+		},
+	}
+	recStore := &stubRecommendationsStore{}
+	movStore := &stubMovementsStore{}
+	portfolioCache := portfolio.NewCachedService(nil, exchange.NewCachedClient(exchange.Client{}, exchange.DefaultCacheTTL, nil), exchange.DefaultCacheTTL, nil)
+	imp := &imports{pending: map[string]preview{}, onConfirm: portfolioCache.Invalidate}
+	handler := newMux(nil, authStore, recommendations.NewCachedStore(recStore), movements.NewCachedStore(movStore), portfolioCache, imp, makeStubWebDir(t))
+
+	get := func(path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: "owner-tok"})
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		return w
+	}
+
+	w1 := get("/api/auth/me")
+	if w1.Code != http.StatusOK || !strings.Contains(w1.Body.String(), "Owner V1") {
+		t.Fatalf("first GET /api/auth/me = %d body=%s", w1.Code, w1.Body.String())
+	}
+	authStore.sessions["owner-tok"] = auth.User{ID: "1", Name: "Owner V2", Email: "o@ex.com", Role: auth.RoleOwner, Active: true}
+	w2 := get("/api/auth/me")
+	if w2.Code != http.StatusOK || !strings.Contains(w2.Body.String(), "Owner V2") {
+		t.Fatalf("second GET /api/auth/me = %d body=%s", w2.Code, w2.Body.String())
+	}
+	if authStore.getSessionCalls != 2 {
+		t.Fatalf("GetSessionUser calls = %d, want 2 (sem cache)", authStore.getSessionCalls)
+	}
+
+	u1 := get("/api/users")
+	if u1.Code != http.StatusOK || !strings.Contains(u1.Body.String(), "Owner V1") {
+		t.Fatalf("first GET /api/users = %d body=%s", u1.Code, u1.Body.String())
+	}
+	authStore.users = append(authStore.users, auth.User{ID: "2", Name: "Manager New", Email: "m@ex.com", Role: auth.RoleManager, Active: true})
+	u2 := get("/api/users")
+	if u2.Code != http.StatusOK || !strings.Contains(u2.Body.String(), "Manager New") {
+		t.Fatalf("second GET /api/users = %d body=%s", u2.Code, u2.Body.String())
+	}
+	if authStore.listUsersCalls != 2 {
+		t.Fatalf("ListUsers calls = %d, want 2 (sem cache)", authStore.listUsersCalls)
+	}
+}
+
+func TestImportOnConfirmInvalidatesOnlyPortfolioCache(t *testing.T) {
+	authStore := &stubAuthStore{
+		sessions: map[string]auth.User{
+			"owner-tok": {ID: "1", Name: "Owner", Email: "o@ex.com", Role: auth.RoleOwner, Active: true},
+		},
+	}
+	recStore := &stubRecommendationsStore{}
+	movStore := &stubMovementsStore{}
+	portfolioCache := portfolio.NewCachedService(nil, exchange.NewCachedClient(exchange.Client{}, exchange.DefaultCacheTTL, nil), exchange.DefaultCacheTTL, nil)
+	confirmCalls := 0
+	imp := &imports{
+		pending: map[string]preview{
+			"tok-1": {date: "2026-01-01", created: time.Now()},
+		},
+		onConfirm: func() {
+			confirmCalls++
+			portfolioCache.Invalidate()
+		},
+	}
+	handler := newMux(nil, authStore, recommendations.NewCachedStore(recStore), movements.NewCachedStore(movStore), portfolioCache, imp, makeStubWebDir(t))
+
+	doReq := func(method, path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: "owner-tok"})
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		return w
+	}
+
+	// Aquece os caches de recomendações e movimentações.
+	if w := doReq(http.MethodGet, "/api/recommendations", ""); w.Code != http.StatusOK {
+		t.Fatalf("GET /api/recommendations = %d", w.Code)
+	}
+	if w := doReq(http.MethodGet, "/api/movements", ""); w.Code != http.StatusOK {
+		t.Fatalf("GET /api/movements = %d", w.Code)
+	}
+
+	// Corpo inválido na confirmação e cancelamento não devem disparar onConfirm.
+	if w := doReq(http.MethodPost, "/api/import/tok-1/confirm", "{invalid"); w.Code != http.StatusBadRequest {
+		t.Fatalf("invalid confirm = %d, want 400", w.Code)
+	}
+	if w := doReq(http.MethodDelete, "/api/import/tok-1", ""); w.Code != http.StatusOK {
+		t.Fatalf("cancel import = %d, want 200", w.Code)
+	}
+	if confirmCalls != 0 {
+		t.Fatalf("onConfirm calls = %d, want 0 em falha/cancelamento", confirmCalls)
+	}
+
+	// Simula confirmação bem-sucedida da importação de carteira: não deve invalidar recomendações nem movimentações.
+	imp.onConfirm()
+	if w := doReq(http.MethodGet, "/api/recommendations", ""); w.Code != http.StatusOK {
+		t.Fatalf("GET /api/recommendations after confirm = %d", w.Code)
+	}
+	if w := doReq(http.MethodGet, "/api/movements", ""); w.Code != http.StatusOK {
+		t.Fatalf("GET /api/movements after confirm = %d", w.Code)
+	}
+	if recStore.listCalls != 1 {
+		t.Fatalf("recommendations List calls = %d, want 1 (cache preservado)", recStore.listCalls)
+	}
+	if movStore.listCalls != 1 {
+		t.Fatalf("movements List calls = %d, want 1 (cache preservado)", movStore.listCalls)
+	}
 }
