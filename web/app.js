@@ -90,23 +90,27 @@ let historyInstance = null;
 let lastHistoryPoints = null;
 let lastPortfolioView = null;
 function chartTheme(){
+  const style=getComputedStyle(document.documentElement);
+  const v=(name,fallback)=>style.getPropertyValue(name).trim()||fallback;
   const dark=document.documentElement.dataset.theme==='dark';
   return {
     dark,
-    text:dark?'#b4bbae':'#60675c',
-    grid:dark?'#343a31':'#e8ebe5',
-    accent:dark?'#b8fa37':'#4b9200',
-    accentFillTop:dark?'rgba(184,250,55,0.22)':'rgba(75,146,0,0.22)',
-    accentFillBottom:dark?'rgba(184,250,55,0.0)':'rgba(75,146,0,0.0)',
-    tooltipBg:dark?'#20251e':'#171a16',
-    tooltipBorder:dark?'#3a4135':'#2b3127'
+    text:v('--muted',dark?'#b4bbae':'#60675c'),
+    grid:v('--line',dark?'#343a31':'#e8ebe5'),
+    accent:v('--focus-ring',dark?'#b8fa37':'#4b9200'),
+    accentFillTop:dark?'color-mix(in srgb, #b8fa37 22%, transparent)':'color-mix(in srgb, #4b9200 22%, transparent)',
+    accentFillBottom:'transparent',
+    pointBorder:v('--paper',dark?'#1d211b':'#ffffff'),
+    tooltipBg:dark?v('--panel','#1d211b'):v('--ink','#171a16'),
+    tooltipBorder:dark?v('--edge','#343a31'):v('--ink','#171a16'),
+    tooltipText:v('--light','#edf0e9')
   };
 }
 function baseTooltip(theme){
   return {
     backgroundColor:theme.tooltipBg,
-    titleColor:'#edf0e9',
-    bodyColor:'#edf0e9',
+    titleColor:theme.tooltipText,
+    bodyColor:theme.tooltipText,
     borderColor:theme.tooltipBorder,
     borderWidth:1,
     padding:10,
@@ -198,8 +202,8 @@ function renderHistoryChart(points) {
   const ctx2d=canvas.getContext('2d');
   const theme=chartTheme();
   const grad=ctx2d.createLinearGradient(0,32,0,canvas.parentElement.clientHeight - 40);
-  grad.addColorStop(0,theme.accentFillTop);
-  grad.addColorStop(1,theme.accentFillBottom);
+  grad.addColorStop(0,theme.dark?'rgba(184,250,55,0.22)':'rgba(75,146,0,0.22)');
+  grad.addColorStop(1,'rgba(75,146,0,0.0)');
   historyInstance = new Chart(canvas,{
     type:'line',
     data:{
@@ -217,7 +221,7 @@ function renderHistoryChart(points) {
         pointHoverRadius:6,
         pointBackgroundColor:theme.accent,
         pointHoverBackgroundColor:theme.accent,
-        pointBorderColor:theme.dark?'#1d211b':'#ffffff',
+        pointBorderColor:theme.pointBorder,
         pointBorderWidth:2
       }]
     },
@@ -271,7 +275,9 @@ function renderPortfolioView({data:d,data_base,warnings}) {
   const positions = d.positions || [];
   const pending = positions.filter(p => p.value_brl == null).length;
   const converted = positions.length - pending;
-  const partial = d.complete || !pending ? '' : `<p class="conversion-note">${pending} ${pending === 1 ? 'ativo aguarda' : 'ativos aguardam'} conversão. O subtotal inclui apenas ${converted} de ${positions.length} ativos.</p>`;
+  const isOverview = Boolean(document.querySelector('[data-page="overview"]'));
+  const partialLink = isOverview ? '<a class="text-link conversion-link" href="/positions">Ver carteira <i data-lucide="arrow-up-right" aria-hidden="true"></i></a>' : '';
+  const partial = d.complete || !pending ? '' : `<div class="conversion-alert" role="status"><i data-lucide="triangle-alert" aria-hidden="true"></i><div><strong>${pending} ${pending === 1 ? 'ativo aguarda' : 'ativos aguardam'} conversão.</strong><p class="conversion-note">O subtotal inclui apenas ${converted} de ${positions.length} ativos já convertidos.</p>${partialLink}</div></div>`;
   const date = new Date(data_base+'T00:00:00');
   const label = Number.isFinite(date.getTime()) ? date.toLocaleDateString('pt-BR') : 'Data indisponível';
   const meta = `${label} · ${positions.length} ${positions.length===1?'ativo':'ativos'}`;
@@ -376,8 +382,9 @@ async function portfolio(refreshDates = false, forceRefresh = false) {
       if (!date) lastBalance = null;
       el('total-title').textContent = date ? 'Nenhuma carteira nesta competência.' : 'Nenhuma carteira confirmada.';
       el('summary').innerHTML = !date && el('show-amounts') && currentUser?.role === 'owner'
-        ? '<p>Importe suas posições na Carteira.</p><a class="text-link" href="/positions">Ver carteira</a>'
+        ? '<p>Importe suas posições na Carteira.</p><a class="secondary empty-cta" href="/positions"><span>Ver carteira</span><i data-lucide="arrow-up-right" aria-hidden="true"></i></a>'
         : '<p>Não há posições registradas nesta data.</p>';
+      icons();
       return;
     }
     lastPortfolioView = r;

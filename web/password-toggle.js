@@ -1,8 +1,10 @@
 (() => {
   function enhancePasswordInputs(root = document) {
     const inputs = root.querySelectorAll('input[type="password"]');
+    let enhanced = 0;
     for (const input of inputs) {
       if (input.dataset.passwordToggleBound === '1') continue;
+      if (input.closest('.password-field')) continue;
       input.dataset.passwordToggleBound = '1';
 
       const wrap = document.createElement('span');
@@ -34,13 +36,34 @@
       });
 
       wrap.appendChild(btn);
+      enhanced += 1;
     }
-    window.lucide?.createIcons();
+    if (enhanced > 0) window.lucide?.createIcons();
+  }
+
+  window.enhancePasswordInputs = enhancePasswordInputs;
+
+  function boot() {
+    enhancePasswordInputs();
+    if (typeof MutationObserver === 'function' && document.body) {
+      new MutationObserver((mutations) => {
+        for (const m of mutations) {
+          for (const node of m.addedNodes) {
+            if (node.nodeType !== 1) continue;
+            if (node.matches?.('input[type="password"]')) {
+              enhancePasswordInputs(node.parentElement || document);
+            } else if (node.querySelector?.('input[type="password"]')) {
+              enhancePasswordInputs(node);
+            }
+          }
+        }
+      }).observe(document.body, { childList: true, subtree: true });
+    }
   }
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => enhancePasswordInputs());
+    document.addEventListener('DOMContentLoaded', boot);
   } else {
-    enhancePasswordInputs();
+    boot();
   }
 })();
