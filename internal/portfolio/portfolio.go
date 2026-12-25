@@ -7,6 +7,7 @@ import (
 	"math/big"
 	"sort"
 	"strings"
+	"time"
 
 	"assessor/internal/brazildate"
 	"assessor/internal/exchange"
@@ -64,6 +65,11 @@ type Position struct {
 	Accounts       []Account  `json:"accounts"`
 }
 
+// RateClient consulta a cotação mais recente de uma moeda.
+type RateClient interface {
+	Latest(ctx context.Context, currency string, date time.Time) (exchange.Rate, error)
+}
+
 func amount(v string) *big.Rat {
 	x, ok := new(big.Rat).SetString(v)
 	if !ok {
@@ -72,7 +78,7 @@ func amount(v string) *big.Rat {
 	return x
 }
 func str(v *big.Rat) string { return v.FloatString(2) }
-func Read(ctx context.Context, db *sql.DB, date string, client exchange.Client) (Result, error) {
+func Read(ctx context.Context, db *sql.DB, date string, client RateClient) (Result, error) {
 	mode := "historical"
 	if date == "" {
 		mode = "current"

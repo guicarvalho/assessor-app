@@ -335,7 +335,7 @@ function showPortfolioFailure() {
     : '<p>Saldo indisponível.</p>';
 }
 
-async function portfolio(refreshDates = false) {
+async function portfolio(refreshDates = false, forceRefresh = false) {
   const requestId = ++portfolioRequest;
   const date = el('date').value;
   el('total-title').textContent = 'Carregando carteira…';
@@ -363,7 +363,8 @@ async function portfolio(refreshDates = false) {
       }
       if (requestId !== portfolioRequest) return;
     }
-    const r = await request('/api/portfolio' + (date ? `?date=${encodeURIComponent(date)}` : ''));
+    const query = date ? `?date=${encodeURIComponent(date)}` : (forceRefresh ? '?refresh=1' : '');
+    const r = await request('/api/portfolio' + query);
     if (requestId !== portfolioRequest) return;
     if (r.status === 'not_found' || !r.data) {
       if (!date) lastBalance = null;
@@ -391,7 +392,7 @@ async function portfolio(refreshDates = false) {
   }
 }
 function refreshPortfolio() {
-  return portfolio(datesFailed);
+  return portfolio(datesFailed, true);
 }
 const importPanel=el('import-section');
 const wizard = importPanel && createImportWizard(importPanel, 'Revisar posições');
