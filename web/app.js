@@ -600,7 +600,7 @@ function updatePrivacyControl(){
   if (overview) {
     overview.classList.toggle('private-view', privacyOn);
     const showBtn = el('show-amounts');
-    if (showBtn) showBtn.hidden = true;
+    if (showBtn) showBtn.hidden = !privacyOn;
   }
   if(!privacyButton)return;
   privacyButton.setAttribute('aria-pressed',String(privacyOn));

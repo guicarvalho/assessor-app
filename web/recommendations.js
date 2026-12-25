@@ -527,7 +527,12 @@ function renderKPIs(list) {
   for (const spec of specs) {
     const card = makeEl('div', `rec-kpi status-${spec.key}`);
     const top = makeEl('div', 'rec-kpi-top');
-    const lbl = makeEl('span', 'rec-kpi-label', spec.label);
+    const lbl = makeEl('span', 'rec-kpi-label');
+    if (spec.short && spec.short !== spec.label) {
+      lbl.append(makeEl('span', 'label-desktop', spec.label), makeEl('span', 'label-mobile', spec.short));
+    } else {
+      lbl.textContent = spec.label;
+    }
     const count = makeEl('span', `rec-kpi-count status-${spec.key}`, counts[spec.key]);
     top.append(lbl, count);
     const val = makeEl('strong', 'rec-kpi-val', formatBRL(totals[spec.key]));
