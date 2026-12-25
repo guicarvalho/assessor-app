@@ -45,7 +45,7 @@ Diferente de consolidadores genéricos ou apps de corretora única, o Assessor �
 
 ## Evidence on Hand
 
-- Protótipo navegável e Design System v0.3 no Doop: `https://doop.design/c/4_fDuDQqDQ`
+- Protótipo navegável e Design System v1.0 no Doop: `https://doop.design/c/4_fDuDQqDQ`
 - Especificações implementadas: `specs/001-portfolio-dashboard/` até `specs/008-screen-query-cache/`
 - Roadmap de evoluções com links de protótipos Desktop e Celular: `docs/roadmap-evolucoes.md`
 - Auditoria Impeccable anterior: `.impeccable/critique/2026-12-24T23-40-02Z__web.md`

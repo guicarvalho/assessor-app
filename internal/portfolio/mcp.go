@@ -48,7 +48,7 @@ func wrap(r Result, d any) envelope {
 func MCPHandler(db *sql.DB) http.Handler { return MCPHandlerWithClient(db, exchange.Client{}) }
 
 func MCPHandlerWithClient(db *sql.DB, client exchange.Client) http.Handler {
-	server := mcp.NewServer(&mcp.Implementation{Name: "assessor", Version: "0.1.0"}, nil)
+	server := mcp.NewServer(&mcp.Implementation{Name: "assessor", Version: "0.3.0"}, nil)
 	addTool(server, &mcp.Tool{Name: "portfolio_summary", Description: "Resumo da carteira"}, func(ctx context.Context, _ *mcp.CallToolRequest, in query) (*mcp.CallToolResult, any, error) {
 		if in.Date != "" {
 			if _, err := time.Parse("2006-01-02", in.Date); err != nil {
