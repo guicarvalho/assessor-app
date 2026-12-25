@@ -38,6 +38,7 @@ type imports struct {
 	mu         sync.Mutex
 	pending    map[string]preview
 	extractPDF func(ctx context.Context, filename string, pdfData []byte) ([][]string, error)
+	onConfirm  func()
 }
 
 func jsonReply(w http.ResponseWriter, status int, data any) {
@@ -287,5 +288,8 @@ func (s *imports) action(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	delete(s.pending, token)
+	if s.onConfirm != nil {
+		s.onConfirm()
+	}
 	jsonReply(w, 200, map[string]bool{"ok": true})
 }

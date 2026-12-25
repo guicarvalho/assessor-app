@@ -3,18 +3,17 @@ package main
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
 
 	"assessor/internal/auth"
+	"assessor/internal/exchange"
 	"assessor/internal/movements"
 	"assessor/internal/pdfimport"
 	"assessor/internal/portfolio"
 	"assessor/internal/recommendations"
-	"assessor/internal/store"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
@@ -38,9 +37,15 @@ func main() {
 		log.Fatal(err)
 	}
 
+	exchangeCache := exchange.NewCachedClient(exchange.Client{}, exchange.DefaultCacheTTL, nil)
+	portfolioCache := portfolio.NewCachedService(db, exchangeCache, exchange.DefaultCacheTTL, nil)
+	recStore := recommendations.NewCachedStore(recommendations.NewSQLStore(db))
+	movStore := movements.NewCachedStore(movements.NewSQLStore(db))
+
 	pdfClient := pdfimport.NewClientFromEnv()
-	imp := &imports{db: db, pending: map[string]preview{}, extractPDF: pdfClient.Extract}
-	mux := newMux(db, auth.NewSQLStore(db), recommendations.NewSQLStore(db), movements.NewSQLStore(db), imp, "web")
+	imp := &imports{db: db, pending: map[string]preview{}, extractPDF: pdfClient.Extract, onConfirm: portfolioCache.Invalidate}
+	// auth.Store, /api/auth/* e /api/users/* permanecem sempre ao vivo sem cache.
+	mux := newMux(db, auth.NewSQLStore(db), recStore, movStore, portfolioCache, imp, "web")
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -49,7 +54,7 @@ func main() {
 	log.Fatal(http.ListenAndServe(":"+port, mux))
 }
 
-func newMux(db *sql.DB, authStore auth.Store, recStore recommendations.Store, movStore movements.Store, imp *imports, webDir string) http.Handler {
+func newMux(db *sql.DB, authStore auth.Store, recStore recommendations.Store, movStore movements.Store, portfolioCache *portfolio.CachedService, imp *imports, webDir string) http.Handler {
 	mux := http.NewServeMux()
 	authHandler := auth.NewHTTPHandler(authStore)
 	recHandler := recommendations.NewHTTPHandler(recStore)
@@ -135,17 +140,9 @@ func newMux(db *sql.DB, authStore auth.Store, recStore recommendations.Store, mo
 	mux.Handle("POST /api/recommendations", protectCSRF(requireAuth(http.HandlerFunc(recHandler.Create))))
 	mux.Handle("PATCH /api/recommendations/{id}", protectCSRF(requireAuth(http.HandlerFunc(recHandler.UpdateStatus))))
 	mux.Handle("DELETE /api/recommendations/{id}", protectCSRF(requireAuth(http.HandlerFunc(recHandler.Delete))))
-	mux.Handle("GET /api/portfolio", requireAuth(portfolio.Handler(db)))
-	mux.Handle("GET /api/portfolio/history", requireAuth(portfolio.HistoryHandler(db)))
-	mux.Handle("GET /api/dates", requireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		dates, err := store.Dates(r.Context(), db)
-		if err != nil {
-			http.Error(w, "Não foi possível consultar datas", http.StatusInternalServerError)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(dates)
-	})))
+	mux.Handle("GET /api/portfolio", requireAuth(portfolio.CachedHandler(portfolioCache)))
+	mux.Handle("GET /api/portfolio/history", requireAuth(portfolio.CachedHistoryHandler(portfolioCache)))
+	mux.Handle("GET /api/dates", requireAuth(portfolio.CachedDatesHandler(portfolioCache)))
 
 	// Rotas exclusivas de owner.
 	mux.Handle("GET /carteira.csv", requireOwner(serveWebFile("carteira.csv")))
