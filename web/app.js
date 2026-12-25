@@ -320,6 +320,7 @@ function renderPortfolioView({data:d,data_base,warnings}) {
   icons();
   renderInstitutionChart(d);
 }
+const LOADING_DELAY_MS = 150;
 let portfolioRequest = 0;
 let lastBalance = null;
 let datesFailed = false;
@@ -338,35 +339,40 @@ function showPortfolioFailure() {
 async function portfolio(refreshDates = false, forceRefresh = false) {
   const requestId = ++portfolioRequest;
   const date = el('date').value;
-  el('total-title').textContent = 'Carregando carteira…';
-  lastPortfolioView = null;
   const areas = ['summary','allocation-bar','groups','institution-chart','positions-content','history-chart'].map(el).filter(Boolean);
-  areas.forEach(node => {
-    node.setAttribute('aria-busy','true');
-    node.replaceChildren();
-  });
-  el('allocation-bar').removeAttribute('aria-label');
   el('message').textContent = '';
   el('summary').closest('main').classList.remove('portfolio-unavailable');
-  lastHistoryPoints = null;
-  historyInstance?.destroy();
-  historyInstance = null;
-  if (el('history-period')) el('history-period').textContent = '';
+
+  // Só exibe estado de carregamento se a resposta demorar mais que LOADING_DELAY_MS.
+  const loadingTimer = window.setTimeout(() => {
+    if (requestId !== portfolioRequest) return;
+    el('total-title').textContent = 'Carregando carteira…';
+    lastPortfolioView = null;
+    areas.forEach(node => {
+      node.setAttribute('aria-busy','true');
+      node.replaceChildren();
+    });
+    el('allocation-bar').removeAttribute('aria-label');
+    lastHistoryPoints = null;
+    historyInstance?.destroy();
+    historyInstance = null;
+    if (el('history-period')) el('history-period').textContent = '';
+  }, LOADING_DELAY_MS);
+
+  const datesPromise = refreshDates
+    ? dates(requestId)
+      .then(() => { if (requestId === portfolioRequest) datesFailed = false; })
+      .catch(() => { if (requestId === portfolioRequest) datesFailed = true; })
+    : Promise.resolve();
+  const query = date ? `?date=${encodeURIComponent(date)}` : (forceRefresh ? '?refresh=1' : '');
+  historyChart(date, requestId);
+
   try {
-    if (refreshDates) {
-      try {
-        await dates(requestId);
-        datesFailed = false;
-      } catch {
-        if (requestId !== portfolioRequest) return;
-        datesFailed = true;
-      }
-      if (requestId !== portfolioRequest) return;
-    }
-    const query = date ? `?date=${encodeURIComponent(date)}` : (forceRefresh ? '?refresh=1' : '');
     const r = await request('/api/portfolio' + query);
     if (requestId !== portfolioRequest) return;
+    window.clearTimeout(loadingTimer);
     if (r.status === 'not_found' || !r.data) {
+      lastPortfolioView = null;
       if (!date) lastBalance = null;
       el('total-title').textContent = date ? 'Nenhuma carteira nesta competência.' : 'Nenhuma carteira confirmada.';
       el('summary').innerHTML = !date && el('show-amounts') && currentUser?.role === 'owner'
@@ -376,18 +382,22 @@ async function portfolio(refreshDates = false, forceRefresh = false) {
     }
     lastPortfolioView = r;
     renderPortfolioView(r);
-    historyChart(date, requestId);
   } catch {
     if (requestId !== portfolioRequest) return;
+    window.clearTimeout(loadingTimer);
     lastPortfolioView = null;
     showPortfolioFailure();
   } finally {
+    window.clearTimeout(loadingTimer);
     if (requestId === portfolioRequest) {
       el('summary').closest('main').classList.toggle('portfolio-unavailable', !lastPortfolioView);
       areas.forEach(node => {
-        if (!lastPortfolioView || node.id !== 'history-chart') node.removeAttribute('aria-busy');
+        if (node.id !== 'history-chart') node.removeAttribute('aria-busy');
       });
-      if (datesFailed) el('message').insertAdjacentHTML('beforeend','<p class="alert" role="alert">Não foi possível carregar as competências.</p>');
+      await datesPromise;
+      if (requestId === portfolioRequest && datesFailed) {
+        el('message').insertAdjacentHTML('beforeend','<p class="alert" role="alert">Não foi possível carregar as competências.</p>');
+      }
     }
   }
 }
@@ -560,7 +570,8 @@ function renderImportPreview(d, filename) {
 function notify(message){const node=el('message');if(!node)return;node.innerHTML=`<p class="toast-success" role="status"><i data-lucide="circle-check"></i>${safe(message)}</p>`;icons();window.setTimeout(()=>{if(node.textContent.includes(message))node.textContent='';},4500);}
 el('date')?.addEventListener('change', () => portfolio());
 el('refresh')?.addEventListener('click', refreshPortfolio);
-loadSession().then(() => portfolio(true)).catch(error);
+loadSession().catch(error);
+portfolio(true).catch(error);
 document.addEventListener('click',e=>{const open=document.querySelector('.summary-alerts[open]');if(open&&!e.target.closest('.summary-alerts, .summary-alerts-pop'))open.removeAttribute('open');});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelector('.summary-alerts[open]')?.removeAttribute('open');});
 

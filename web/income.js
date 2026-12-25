@@ -286,24 +286,39 @@ if (typeof document !== 'undefined') {
   async function load() {
     const seq = ++sequence;
     const type = el('type').value;
-    el('income-results').hidden = true;
-    el('income-loading').hidden = true;
     const from = el('from').value, to = el('to').value;
-    if (from && to && from > to) { state = 'error'; el('income-results').hidden = true; el('income-status').textContent = 'A data inicial não pode ser maior que a data final.'; return; }
+    if (from && to && from > to) {
+      state = 'error';
+      el('income-loading').hidden = true;
+      el('income-results').hidden = true;
+      el('income-status').textContent = 'A data inicial não pode ser maior que a data final.';
+      return;
+    }
     const params = new URLSearchParams({ type: 'income' });
     if (from) params.set('from', from); if (to) params.set('to', to); if (el('asset').value.trim()) params.set('asset', el('asset').value.trim());
     state = 'loading';
-    el('income-loading').hidden = false;
-    el('income-status').textContent = 'Carregando proventos…'; el('income-results').hidden = true;
+    // Só exibe loading/skeleton se a resposta demorar mais que 150ms.
+    const loadingTimer = setTimeout(() => {
+      if (seq !== sequence || state !== 'loading') return;
+      el('income-loading').hidden = false;
+      el('income-status').textContent = 'Carregando proventos…';
+      el('income-results').hidden = true;
+    }, 150);
     try {
       const res = await fetch('/api/movements?' + params);
       if (res.status === 401) { location.href = '/login'; return; }
       if (!res.ok) throw new Error('Não foi possível carregar os proventos. Tente novamente.');
       const data = await res.json(); if (seq !== sequence) return;
+      clearTimeout(loadingTimer);
       appliedType = type;
       rows = Array.isArray(data.movements) ? data.movements : []; state = 'ready'; render();
-    } catch (error) { if (seq === sequence) { state = 'error'; el('income-status').textContent = error.message; } }
-    finally { if (seq === sequence) el('income-loading').hidden = true; }
+    } catch (error) {
+      clearTimeout(loadingTimer);
+      if (seq === sequence) { state = 'error'; el('income-status').textContent = error.message; el('income-results').hidden = true; }
+    } finally {
+      clearTimeout(loadingTimer);
+      if (seq === sequence) el('income-loading').hidden = true;
+    }
   }
   el('monthly').addEventListener('toggle', () => {
     const label = el('monthly-toggle-label');
