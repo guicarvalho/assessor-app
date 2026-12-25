@@ -162,9 +162,9 @@ if (typeof document !== 'undefined') {
       tr.setAttribute('data-type', String(typeIndex));
       const date = row.movement_date.split('-').reverse().join('/');
       const shortIncomeLabel = {
-        'Dividendo': 'Div.',
+        'Dividendo': 'Dividendo',
         'Juros Sobre Capital Próprio': 'JCP',
-        'Rendimento': 'Rend.',
+        'Rendimento': 'Rendimento',
       };
       const event = shortIncomeLabel[row.movement_type] || row.movement_type;
       for (const value of [date, row.ticker || row.product, event, showCents(centsOf(row))]) {
@@ -182,13 +182,17 @@ if (typeof document !== 'undefined') {
     }
     if (selected.length && typeof Chart !== 'undefined') {
       const dark = document.documentElement.dataset.theme === 'dark';
-      const text = dark ? '#b4bbae' : '#60675c';
+      const css = typeof getComputedStyle === 'function' ? getComputedStyle(document.documentElement) : null;
+      const tok = (name, fallback) => css?.getPropertyValue(name)?.trim() || fallback;
+      const text = tok('--muted', dark ? '#b4bbae' : '#60675c');
       const grid = dark ? 'rgba(255,255,255,0.08)' : 'rgba(21,24,19,0.08)';
       const avgLineColor = dark ? 'rgba(184,250,55,0.45)' : 'rgba(75,146,0,0.45)';
-      const stackGap = dark ? '#151813' : '#f6f7f4';
-      const typeColors = dark
-        ? { 0: '#b8fa37', 2: '#60a5fa', 1: '#a78bfa' }
-        : { 0: '#52a800', 2: '#2563eb', 1: '#7c3aed' };
+      const stackGap = tok('--bg', dark ? '#151813' : '#f6f7f4');
+      const typeColors = {
+        0: tok('--class-acoes', dark ? '#85d630' : '#52a800'),
+        2: tok('--class-fiis', dark ? '#60a5fa' : '#2563eb'),
+        1: tok('--class-etfs', dark ? '#a78bfa' : '#7c3aed'),
+      };
       const byMonthAndType = new Map();
       for (const row of selected) {
         const month = row.movement_date.slice(0, 7);

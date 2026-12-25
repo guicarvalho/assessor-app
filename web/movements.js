@@ -264,8 +264,8 @@ function renderMovements() {
     titleRow.appendChild(makeEl('strong', '', m.ticker || m.product));
     const shortMovementLabel = {
       'Juros Sobre Capital Próprio': 'JCP',
-      'Dividendo': 'Div.',
-      'Rendimento': 'Rend.',
+      'Dividendo': 'Dividendo',
+      'Rendimento': 'Rendimento',
     };
     const event = shortMovementLabel[m.movement_type] || m.movement_type || EVENT_LABELS[m.event_type] || m.event_type;
     titleRow.appendChild(makeEl('span', `mov-tag mov-tag-${kind}`, event));
