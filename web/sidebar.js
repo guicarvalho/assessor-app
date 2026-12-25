@@ -90,7 +90,7 @@
   sessionRole.textContent = cachedUser ? roleLabel(cachedUser.role) : '—';
   sessionLeft.append(sessionRole);
   const versionText = document.createElement('span');
-  versionText.textContent = footer?.querySelector('.app-version')?.textContent || 'v0.2.0';
+  versionText.textContent = footer?.querySelector('.app-version')?.textContent || 'v0.3.0';
   sessionCard.append(sessionLeft, versionText);
 
   const logoutWrap = document.createElement('div');

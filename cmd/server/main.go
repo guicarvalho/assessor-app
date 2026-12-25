@@ -101,8 +101,11 @@ func newMux(db *sql.DB, authStore auth.Store, recStore recommendations.Store, mo
 	mux.Handle("POST /api/auth/logout", protectCSRF(http.HandlerFunc(authHandler.Logout)))
 
 	publicAssets := []string{
+		"tokens.css",
 		"style.css",
+		"mobile.css",
 		"sidebar.js",
+		"password-toggle.js",
 		"lucide-0.468.0-subset.min.js",
 		"login.js",
 		"logo-dark.svg",

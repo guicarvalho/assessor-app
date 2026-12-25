@@ -114,8 +114,11 @@ func makeStubWebDir(t *testing.T) string {
 		"recommendations.js":           "console.log('recommendations')",
 		"movements.js":                 "console.log('movements')",
 		"login.js":                     "console.log('login')",
+		"password-toggle.js":           "console.log('toggle')",
 		"users.js":                     "console.log('users')",
+		"tokens.css":                   ":root{}",
 		"style.css":                    "body{}",
+		"mobile.css":                   "/* mobile */",
 		"sidebar.js":                   "",
 		"lucide-0.468.0-subset.min.js": "window.lucide = {};",
 		"carteira.csv":                 "data_base;ativo\n",
@@ -178,7 +181,10 @@ func TestAccessMatrix(t *testing.T) {
 	t.Run("public pages and assets allowed without auth", func(t *testing.T) {
 		publicGETs := []string{
 			"/login",
+			"/tokens.css",
 			"/style.css",
+			"/mobile.css",
+			"/password-toggle.js",
 			"/lucide-0.468.0-subset.min.js",
 			"/login.js",
 			"/logo-dark.svg",

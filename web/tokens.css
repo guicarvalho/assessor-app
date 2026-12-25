@@ -1,0 +1,140 @@
+/* Assessor — Design System v1.0 Canonical Tokens
+ * Source of truth synced 1:1 with Doop canvas 4_fDuDQqDQ and DESIGN.md.
+ */
+
+:root {
+  /* Palette — Neutral (Light / Default) */
+  --ink: #171a16;
+  --paper: #ffffff;
+  --bg: #f6f7f4;
+  --surface-subtle: var(--bg);
+  --line: #e8ebe5;
+  --muted: #60675c;
+
+  /* Palette — Brand, Accent & Dark Primitives */
+  --lime: #b8fa37;
+  --green: #477426;
+  --blue: #7295b0;
+  --night: #151813;
+  --panel: #1d211b;
+  --light: #edf0e9;
+  --edge: #343a31;
+  --soft: #b4bbae;
+  --trend: #96cc68;
+  --rail: #1b1f19;
+
+  /* Charts & Focus */
+  --plot0: #4b9200;
+  --plot1: #b8fa37;
+  --plot2: #63b900;
+  --plot3: #9de541;
+  --focus-ring: var(--plot0);
+
+  /* Palette — Asset Class Primitives (Light: ds0..ds6, Dark: ds7..ds13) & Danger */
+  --ds0: #52a800;
+  --ds1: #2563eb;
+  --ds2: #7c3aed;
+  --ds3: #d97706;
+  --ds4: #0891b2;
+  --ds5: #db2777;
+  --ds6: #64748b;
+  --ds7: #85d630;
+  --ds8: #60a5fa;
+  --ds9: #a78bfa;
+  --ds10: #f59e0b;
+  --ds11: #22d3ee;
+  --ds12: #ec4899;
+  --ds13: #94a3b8;
+  --ds14: #b42318;
+  --ds15: #ffa69e;
+
+  /* Semantic Feedback (Auto-adapts Light / Dark) */
+  --color-positive: var(--green);
+  --color-warning: var(--ds3);
+  --color-danger: var(--ds14);
+  --color-info: var(--ds1);
+
+  /* Semantic Asset Classes (Auto-adapts Light / Dark) */
+  --class-acoes: var(--ds0);
+  --class-fiis: var(--ds1);
+  --class-etfs: var(--ds2);
+  --class-cdbs: var(--ds3);
+  --class-titulos: var(--ds4);
+  --class-fundos: var(--ds5);
+  --class-outros: var(--ds6);
+
+  /* Typography */
+  --title: "Manrope", "DM Sans", sans-serif;
+  --body: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --base: 15px;
+  --text-md: 18px;
+  --text-xl: 24px;
+  --text-2xl: 30px;
+  --large: 38px;
+  --leading-tight: 1.15;
+  --leading-snug: 1.3;
+  --leading-normal: 1.55;
+  --tracking-tight: -0.02em;
+  --tracking-snug: -0.01em;
+
+  /* Radii */
+  --radius-tag: 8px;
+  --radius-field: 12px;
+  --round: 16px;
+  --radius-pill: 999px;
+
+  /* Spacing Scale & Touch Targets */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --gap: 20px;
+  --touch-min: 44px;
+
+  /* Containers & Breakpoints */
+  --container-sidebar: 240px;
+  --container-reading: 68ch;
+  --breakpoint-mobile: 640px;
+  --breakpoint-tablet: 900px;
+  --breakpoint-desktop: 1280px;
+
+  /* Elevation (Overlays only — Flat-by-Default) */
+  --shadow-overlay: 0 10px 30px rgba(18, 24, 14, 0.12);
+
+  /* Motion */
+  --duration-fast: 150ms;
+  --ease-standard: ease;
+}
+
+:root[data-theme="dark"],
+[data-doop-theme="dark"],
+body.dark {
+  --bg: var(--night);
+  --paper: var(--panel);
+  --surface-subtle: var(--rail);
+  --ink: var(--light);
+  --line: var(--edge);
+  --muted: var(--soft);
+  --green: var(--trend);
+  --plot0: var(--lime);
+  --focus-ring: var(--lime);
+
+  --color-positive: var(--trend);
+  --color-warning: var(--ds10);
+  --color-danger: var(--ds15);
+  --color-info: var(--ds8);
+
+  --class-acoes: var(--ds7);
+  --class-fiis: var(--ds8);
+  --class-etfs: var(--ds9);
+  --class-cdbs: var(--ds10);
+  --class-titulos: var(--ds11);
+  --class-fundos: var(--ds12);
+  --class-outros: var(--ds13);
+
+  --shadow-overlay: 0 12px 34px rgba(0, 0, 0, 0.48);
+}

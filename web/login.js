@@ -14,6 +14,16 @@ function clearError() {
   errorBox.hidden = true;
 }
 
+function setSubmitState(loading) {
+  submitBtn.disabled = loading;
+  if (loading) {
+    submitBtn.textContent = 'Entrando…';
+  } else {
+    submitBtn.innerHTML = '<i data-lucide="log-in" aria-hidden="true"></i><span>Entrar</span>';
+    window.lucide?.createIcons();
+  }
+}
+
 form?.addEventListener('submit', async (event) => {
   event.preventDefault();
   clearError();
@@ -25,8 +35,7 @@ form?.addEventListener('submit', async (event) => {
     return;
   }
 
-  submitBtn.disabled = true;
-  submitBtn.textContent = 'Entrando…';
+  setSubmitState(true);
   try {
     const res = await fetch('/api/auth/login', {
       method: 'POST',
@@ -49,7 +58,6 @@ form?.addEventListener('submit', async (event) => {
   } catch {
     showError('Não foi possível conectar ao servidor.');
   } finally {
-    submitBtn.disabled = false;
-    submitBtn.textContent = 'Entrar';
+    setSubmitState(false);
   }
 });
