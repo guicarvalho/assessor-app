@@ -44,4 +44,6 @@ Regra de execução: **Test-First** (escrever teste vermelho antes da implementa
 
 ## Review Fixes Log
 
-<!-- Preenchido apenas se houver lotes de correção pós-revisão: - [X] [HIGH] <achado> -> <correção aplicada> -->
+- [X] [MEDIUM] `internal/portfolio/cache.go`: `s.history[to]` sem teto de entradas -> adicionado `maxHistoryEntries = 128` com reset do mapa ao atingir o limite e teste `TestCachedServiceHistoryRespectsMaxEntries`.
+- [X] [LOW] `internal/portfolio/cache.go`: `historicalPortfolio` não revalidava virada do dia de Brasília para `balance_stale` -> armazenado `day` em `cachedHistorical` e revalidação quando `date >= nowDay && cached.day != nowDay`, com teste `TestCachedServiceHistoricalRevalidatesTodayOnBrazilDayRollover`.
+- [X] [LOW] `internal/exchange/cache.go`: `fetchAndStore` sem proteção por `gen uint64` entre `Latest` lento e `Refresh` concorrente mais novo -> adicionado `gen uint64` incrementado em `Refresh` válido e checado em `Latest`, com teste `TestCachedClientSlowLatestDoesNotOverwriteNewerRefresh`.

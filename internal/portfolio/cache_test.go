@@ -474,3 +474,77 @@ func TestCachedHandlerRefreshQueryParsing(t *testing.T) {
 		t.Fatalf("refresh em data histórica não deveria chamar PTAX: latest=%d refresh=%d", latest, refresh)
 	}
 }
+
+func TestCachedServiceHistoryRespectsMaxEntries(t *testing.T) {
+	var calls atomic.Int32
+	svc := NewCachedService(nil, &fakeRateClient{}, exchange.DefaultCacheTTL, func() time.Time {
+		return time.Date(2025, 5, 10, 12, 0, 0, 0, time.UTC)
+	})
+	svc.readHistory = func(_ context.Context, to string) ([]HistoryPoint, error) {
+		calls.Add(1)
+		return []HistoryPoint{{DataBase: to, ValueBRL: strPtr("100.00"), Complete: true}}, nil
+	}
+
+	base := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	for i := 0; i < maxHistoryEntries; i++ {
+		to := base.AddDate(0, 0, i).Format("2006-01-02")
+		if _, err := svc.History(context.Background(), to); err != nil {
+			t.Fatalf("history(%s) falhou: %v", to, err)
+		}
+	}
+	if got := len(svc.history); got != maxHistoryEntries {
+		t.Fatalf("esperava %d entradas em history, obteve %d", maxHistoryEntries, got)
+	}
+
+	// Ao exceder o limite, o mapa deve ser limpo antes de gravar a nova entrada.
+	extra := base.AddDate(0, 0, maxHistoryEntries).Format("2006-01-02")
+	if _, err := svc.History(context.Background(), extra); err != nil {
+		t.Fatalf("history(%s) falhou: %v", extra, err)
+	}
+	if got := len(svc.history); got != 1 {
+		t.Fatalf("esperava reset do mapa history para 1 entrada, obteve %d", got)
+	}
+}
+
+func TestCachedServiceHistoricalRevalidatesTodayOnBrazilDayRollover(t *testing.T) {
+	var calls atomic.Int32
+	var mu sync.Mutex
+	// 2025-05-11 02:50 UTC = 2025-05-10 23:50 BRT
+	now := time.Date(2025, 5, 11, 2, 50, 0, 0, time.UTC)
+	svc := NewCachedService(nil, &fakeRateClient{}, exchange.DefaultCacheTTL, func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return now
+	})
+	svc.readPortfolio = func(_ context.Context, date string, _ RateClient) (Result, error) {
+		n := calls.Add(1)
+		total := "500.00"
+		if n >= 2 {
+			total = "500.00"
+		}
+		res := sampleOKResult(date, "historical", "5.00", date, total)
+		if n >= 2 {
+			res.Warnings = []Warning{{Code: "balance_stale", Message: "Saldo desatualizado"}}
+		}
+		return res, nil
+	}
+
+	// Consulta snapshot de "hoje" (2025-05-10) em modo histórico.
+	p1, err := svc.Portfolio(context.Background(), "2025-05-10", false)
+	if err != nil || len(p1.Warnings) != 0 {
+		t.Fatalf("esperava snapshot sem balance_stale antes da meia-noite: %+v err=%v", p1, err)
+	}
+	// Hit no mesmo dia em Brasília.
+	if _, err := svc.Portfolio(context.Background(), "2025-05-10", false); err != nil || calls.Load() != 1 {
+		t.Fatalf("esperava hit no mesmo dia BRT: calls=%d err=%v", calls.Load(), err)
+	}
+
+	// Após a meia-noite em Brasília (2025-05-11 00:05 BRT = 03:05 UTC), deve revalidar.
+	mu.Lock()
+	now = time.Date(2025, 5, 11, 3, 5, 0, 0, time.UTC)
+	mu.Unlock()
+	p2, err := svc.Portfolio(context.Background(), "2025-05-10", false)
+	if err != nil || calls.Load() != 2 || len(p2.Warnings) != 1 || p2.Warnings[0].Code != "balance_stale" {
+		t.Fatalf("esperava revalidação após virada BRT: calls=%d warnings=%+v err=%v", calls.Load(), p2.Warnings, err)
+	}
+}

@@ -11,10 +11,17 @@ import (
 	"assessor/internal/store"
 )
 
+const maxHistoryEntries = 128
+
 type cachedPortfolio struct {
 	result    Result
 	expiresAt time.Time
 	day       string
+}
+
+type cachedHistorical struct {
+	result Result
+	day    string
 }
 
 type refresher interface {
@@ -46,7 +53,7 @@ type CachedService struct {
 	dates      []string
 	datesOK    bool
 	current    *cachedPortfolio
-	historical map[string]Result
+	historical map[string]cachedHistorical
 	history    map[string][]HistoryPoint
 }
 
@@ -74,7 +81,7 @@ func NewCachedService(db *sql.DB, rates RateClient, ttl time.Duration, now func(
 		readHistory: func(ctx context.Context, to string) ([]HistoryPoint, error) {
 			return ReadHistory(ctx, db, to)
 		},
-		historical: make(map[string]Result),
+		historical: make(map[string]cachedHistorical),
 		history:    make(map[string][]HistoryPoint),
 	}
 }
@@ -144,10 +151,12 @@ func (s *CachedService) currentPortfolio(ctx context.Context, forceRefresh bool)
 }
 
 func (s *CachedService) historicalPortfolio(ctx context.Context, date string) (Result, error) {
+	nowDay := brazildate.At(s.now()).Format("2006-01-02")
+
 	s.mu.RLock()
 	gen := s.gen
-	if cached, ok := s.historical[date]; ok {
-		out := cloneResult(cached)
+	if cached, ok := s.historical[date]; ok && (cached.day == nowDay || date < cached.day) {
+		out := cloneResult(cached.result)
 		s.mu.RUnlock()
 		return out, nil
 	}
@@ -155,9 +164,13 @@ func (s *CachedService) historicalPortfolio(ctx context.Context, date string) (R
 
 	result, err := s.readPortfolio(ctx, date, s.rates)
 	if err == nil && result.Status == "ok" && result.Data != nil {
+		storedDay := brazildate.At(s.now()).Format("2006-01-02")
 		s.mu.Lock()
 		if s.gen == gen {
-			s.historical[date] = cloneResult(result)
+			s.historical[date] = cachedHistorical{
+				result: cloneResult(result),
+				day:    storedDay,
+			}
 		}
 		s.mu.Unlock()
 	}
@@ -179,6 +192,9 @@ func (s *CachedService) History(ctx context.Context, to string) ([]HistoryPoint,
 	if err == nil {
 		s.mu.Lock()
 		if s.gen == gen {
+			if _, exists := s.history[to]; !exists && len(s.history) >= maxHistoryEntries {
+				s.history = make(map[string][]HistoryPoint)
+			}
 			s.history[to] = cloneHistory(points)
 		}
 		s.mu.Unlock()
@@ -193,7 +209,7 @@ func (s *CachedService) Invalidate() {
 	s.dates = nil
 	s.datesOK = false
 	s.current = nil
-	s.historical = make(map[string]Result)
+	s.historical = make(map[string]cachedHistorical)
 	s.history = make(map[string][]HistoryPoint)
 	s.mu.Unlock()
 }

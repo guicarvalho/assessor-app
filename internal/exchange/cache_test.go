@@ -249,3 +249,46 @@ func TestCachedClientConcurrentAccess(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestCachedClientSlowLatestDoesNotOverwriteNewerRefresh(t *testing.T) {
+	var calls atomic.Int32
+	slowStarted := make(chan struct{})
+	releaseSlow := make(chan struct{})
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := calls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		if n == 1 {
+			close(slowStarted)
+			<-releaseSlow
+			_, _ = w.Write([]byte(ptaxResponse("5.00", "2024-01-02")))
+			return
+		}
+		_, _ = w.Write([]byte(ptaxResponse("5.50", "2024-01-03")))
+	}))
+	defer server.Close()
+
+	now := time.Date(2024, 1, 3, 12, 0, 0, 0, time.UTC)
+	cc := NewCachedClient(Client{HTTP: server.Client(), BaseURL: server.URL}, DefaultCacheTTL, func() time.Time { return now })
+
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		_, _ = cc.Latest(context.Background(), "USD", now)
+	}()
+
+	<-slowStarted
+	rRef, err := cc.Refresh(context.Background(), "USD", now)
+	if err != nil || rRef.Value == nil || *rRef.Value != "5.50" {
+		t.Fatalf("refresh falhou: r=%+v err=%v", rRef, err)
+	}
+
+	close(releaseSlow)
+	wg.Wait()
+
+	got, err := cc.Latest(context.Background(), "USD", now)
+	if err != nil || got.Value == nil || *got.Value != "5.50" {
+		t.Fatalf("Latest lento sobrescreveu Refresh mais novo: got=%+v err=%v", got, err)
+	}
+}

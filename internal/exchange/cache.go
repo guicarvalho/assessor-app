@@ -20,6 +20,7 @@ type CachedClient struct {
 	ttl     time.Duration
 	now     func() time.Time
 	mu      sync.RWMutex
+	gen     uint64
 	entries map[string]cachedRate
 }
 
@@ -47,13 +48,14 @@ func (c *CachedClient) Latest(ctx context.Context, currency string, date time.Ti
 
 	now := c.now()
 	c.mu.RLock()
+	gen := c.gen
 	entry, ok := c.entries[currency]
 	c.mu.RUnlock()
 	if ok && now.Before(entry.expiresAt) {
 		return cloneRate(entry.rate), nil
 	}
 
-	return c.fetchAndStore(ctx, currency, date)
+	return c.fetchAndStore(ctx, currency, date, gen, false)
 }
 
 // Refresh ignora o cache, consulta a fonte e atualiza a entrada somente se a resposta for válida.
@@ -62,16 +64,24 @@ func (c *CachedClient) Refresh(ctx context.Context, currency string, date time.T
 		return brlRate(date), nil
 	}
 
-	return c.fetchAndStore(ctx, currency, date)
+	return c.fetchAndStore(ctx, currency, date, 0, true)
 }
 
-func (c *CachedClient) fetchAndStore(ctx context.Context, currency string, date time.Time) (Rate, error) {
+func (c *CachedClient) fetchAndStore(ctx context.Context, currency string, date time.Time, gen uint64, isRefresh bool) (Rate, error) {
 	rate, err := c.base.Latest(ctx, currency, date)
 	if err == nil && isValidRate(rate) {
 		c.mu.Lock()
-		c.entries[currency] = cachedRate{
-			rate:      cloneRate(rate),
-			expiresAt: c.now().Add(c.ttl),
+		if isRefresh {
+			c.gen++
+			c.entries[currency] = cachedRate{
+				rate:      cloneRate(rate),
+				expiresAt: c.now().Add(c.ttl),
+			}
+		} else if c.gen == gen {
+			c.entries[currency] = cachedRate{
+				rate:      cloneRate(rate),
+				expiresAt: c.now().Add(c.ttl),
+			}
 		}
 		c.mu.Unlock()
 	}
