@@ -164,3 +164,20 @@ func RequireOwner(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
+
+// RequireManager exige que o usuário autenticado no contexto tenha perfil manager.
+func RequireManager(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		user, ok := UserFromContext(r.Context())
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": ErrUnauthorized.Error()})
+			return
+		}
+		if user.Role != RoleManager {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "acesso negado"})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
