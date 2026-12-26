@@ -227,10 +227,10 @@ fieldset.rec-item-row{margin:0;min-width:0}
 #summary[aria-busy="true"],#allocation-bar[aria-busy="true"],#mov-income-total[aria-busy="true"]{display:block;min-height:38px;background:#e8ece5}
 #groups[aria-busy="true"]{min-height:120px}
 #history-chart[aria-busy="true"],#institution-chart[aria-busy="true"]{min-height:240px}
-[aria-busy="true"]:not(#income-loading){color:transparent!important}[aria-busy="true"]:not(#income-loading) > *{visibility:hidden}
+[aria-busy="true"]:not(#income-loading, #ai-extract-box){color:transparent!important}[aria-busy="true"]:not(#income-loading, #ai-extract-box) > *{visibility:hidden}
 #income-loading .skeleton-chart,#income-loading .skeleton-list{background:repeating-linear-gradient(to bottom,#e8ece5 0 16px,transparent 16px 40px);border-radius:8px}
 #income-loading .skeleton-chart{height:300px;margin-bottom:24px}#income-loading .skeleton-list{height:200px}
-:root[data-theme="dark"] [aria-busy="true"]:not(#income-loading),:root[data-theme="dark"] #income-loading .skeleton-chart,:root[data-theme="dark"] #income-loading .skeleton-list{background-color:#30382c;background-image:repeating-linear-gradient(to bottom,#30382c 0 16px,transparent 16px 40px)}
+:root[data-theme="dark"] [aria-busy="true"]:not(#income-loading, #ai-extract-box),:root[data-theme="dark"] #income-loading .skeleton-chart,:root[data-theme="dark"] #income-loading .skeleton-list{background-color:#30382c;background-image:repeating-linear-gradient(to bottom,#30382c 0 16px,transparent 16px 40px)}
 
 html.sidebar-boot .sidebar,html.sidebar-boot .main-content,html.sidebar-boot .sidebar-toggle,html.sidebar-boot .sidebar .nav-item,html.sidebar-boot .sidebar .theme-toggle,html.sidebar-boot .sidebar .theme-toggle span{transition:none!important}
 html[data-user-role="owner"] #nav-users[hidden]{display:flex!important}
