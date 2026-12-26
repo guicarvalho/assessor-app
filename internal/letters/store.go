@@ -20,10 +20,10 @@ type Store interface {
 	MarkOwnerRead(ctx context.Context, id string) (LetterDetail, error)
 	Create(ctx context.Context, in SaveInput, authorUserID, authorName string) (LetterDetail, error)
 	Update(ctx context.Context, id string, in SaveInput) (LetterDetail, error)
-	Delete(ctx context.Context, id string) error
-	PutPDF(ctx context.Context, letterID, filename string, data []byte) (LetterPDF, error)
-	GetPDF(ctx context.Context, letterID string, includeDrafts bool) (LetterPDFData, error)
-	DeletePDF(ctx context.Context, letterID string) error
+	Delete(ctx context.Context, id string) (string, error)
+	UpsertPDFMeta(ctx context.Context, letterID, filename, objectKey string, sizeBytes int) (LetterPDF, string, error)
+	GetPDFMeta(ctx context.Context, letterID string, includeDrafts bool) (LetterPDFMeta, error)
+	DeletePDFMeta(ctx context.Context, letterID string) (string, error)
 }
 
 // SQLStore implementa Store usando PostgreSQL (*sql.DB) sem cache em memória.
@@ -410,15 +410,15 @@ func (s *SQLStore) Update(ctx context.Context, id string, in SaveInput) (LetterD
 	return detail, nil
 }
 
-func (s *SQLStore) Delete(ctx context.Context, id string) error {
+func (s *SQLStore) Delete(ctx context.Context, id string) (string, error) {
 	id = strings.TrimSpace(id)
 	if id == "" {
-		return ErrInvalidInput
+		return "", ErrInvalidInput
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer tx.Rollback()
 
@@ -426,113 +426,133 @@ func (s *SQLStore) Delete(ctx context.Context, id string) error {
 	err = tx.QueryRowContext(ctx, `SELECT status FROM manager_letters WHERE id = $1 FOR UPDATE`, id).Scan(&status)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
+			return "", ErrNotFound
 		}
-		return mapPGError(err)
+		return "", mapPGError(err)
 	}
 	if status == StatusPublished {
-		return ErrImmutable
+		return "", ErrImmutable
 	}
 
-	if _, err := tx.ExecContext(ctx, `DELETE FROM manager_letters WHERE id = $1`, id); err != nil {
-		return mapPGError(err)
+	var objectKey string
+	err = tx.QueryRowContext(ctx, `SELECT object_key FROM manager_letter_pdfs WHERE letter_id = $1`, id).Scan(&objectKey)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", mapPGError(err)
 	}
-	return tx.Commit()
+
+	res, err := tx.ExecContext(ctx, `DELETE FROM manager_letters WHERE id = $1 AND status = 'draft'`, id)
+	if err != nil {
+		return "", mapPGError(err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return "", err
+	}
+	if affected == 0 {
+		return "", ErrNotFound
+	}
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+	return objectKey, nil
 }
 
-func (s *SQLStore) PutPDF(ctx context.Context, letterID, filename string, data []byte) (LetterPDF, error) {
+func (s *SQLStore) UpsertPDFMeta(ctx context.Context, letterID, filename, objectKey string, sizeBytes int) (LetterPDF, string, error) {
 	letterID = strings.TrimSpace(letterID)
-	if letterID == "" {
-		return LetterPDF{}, ErrInvalidInput
-	}
-	cleanName, err := ValidatePDF(filename, data)
-	if err != nil {
-		return LetterPDF{}, err
+	filename = strings.TrimSpace(filename)
+	objectKey = strings.TrimSpace(objectKey)
+	if letterID == "" || filename == "" || objectKey == "" || sizeBytes <= 0 || sizeBytes > MaxPDFSizeBytes {
+		return LetterPDF{}, "", ErrInvalidInput
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return LetterPDF{}, err
+		return LetterPDF{}, "", err
 	}
 	defer tx.Rollback()
 
-	var exists string
-	err = tx.QueryRowContext(ctx, `SELECT id FROM manager_letters WHERE id = $1 FOR UPDATE`, letterID).Scan(&exists)
-	if err != nil {
+	var exists int
+	if err := tx.QueryRowContext(ctx, `SELECT 1 FROM manager_letters WHERE id = $1 FOR UPDATE`, letterID).Scan(&exists); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return LetterPDF{}, ErrNotFound
+			return LetterPDF{}, "", ErrNotFound
 		}
-		return LetterPDF{}, mapPGError(err)
+		return LetterPDF{}, "", mapPGError(err)
+	}
+
+	var oldKey string
+	err = tx.QueryRowContext(ctx, `SELECT object_key FROM manager_letter_pdfs WHERE letter_id = $1 FOR UPDATE`, letterID).Scan(&oldKey)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return LetterPDF{}, "", mapPGError(err)
 	}
 
 	var meta LetterPDF
 	err = tx.QueryRowContext(
 		ctx,
-		`INSERT INTO manager_letter_pdfs (letter_id, filename, content_type, size_bytes, data, uploaded_at)
+		`INSERT INTO manager_letter_pdfs (letter_id, filename, content_type, size_bytes, object_key, uploaded_at)
 		 VALUES ($1, $2, $3, $4, $5, now())
 		 ON CONFLICT (letter_id) DO UPDATE SET
 		     filename = EXCLUDED.filename,
 		     content_type = EXCLUDED.content_type,
 		     size_bytes = EXCLUDED.size_bytes,
-		     data = EXCLUDED.data,
+		     object_key = EXCLUDED.object_key,
 		     uploaded_at = now()
 		 RETURNING filename, size_bytes, uploaded_at`,
-		letterID, cleanName, PDFContentType, len(data), data,
+		letterID, filename, PDFContentType, sizeBytes, objectKey,
 	).Scan(&meta.Filename, &meta.SizeBytes, &meta.UploadedAt)
 	if err != nil {
-		return LetterPDF{}, mapPGError(err)
+		return LetterPDF{}, "", mapPGError(err)
 	}
 	meta.UploadedAt = meta.UploadedAt.UTC()
 
 	if _, err := tx.ExecContext(ctx, `UPDATE manager_letters SET updated_at = now() WHERE id = $1`, letterID); err != nil {
-		return LetterPDF{}, mapPGError(err)
+		return LetterPDF{}, "", mapPGError(err)
 	}
 	if err := tx.Commit(); err != nil {
-		return LetterPDF{}, err
+		return LetterPDF{}, "", err
 	}
-	return meta, nil
+	return meta, oldKey, nil
 }
 
-func (s *SQLStore) GetPDF(ctx context.Context, letterID string, includeDrafts bool) (LetterPDFData, error) {
+func (s *SQLStore) GetPDFMeta(ctx context.Context, letterID string, includeDrafts bool) (LetterPDFMeta, error) {
 	letterID = strings.TrimSpace(letterID)
 	if letterID == "" {
-		return LetterPDFData{}, ErrInvalidInput
+		return LetterPDFMeta{}, ErrInvalidInput
 	}
 
 	var (
-		out    LetterPDFData
+		out    LetterPDFMeta
 		status string
 	)
 	err := s.db.QueryRowContext(
 		ctx,
-		`SELECT p.filename, p.content_type, p.size_bytes, p.data, p.uploaded_at, l.status
+		`SELECT p.filename, p.content_type, p.size_bytes, p.object_key, p.uploaded_at, l.status
 		   FROM manager_letter_pdfs p
 		   INNER JOIN manager_letters l ON l.id = p.letter_id
 		  WHERE p.letter_id = $1`,
 		letterID,
-	).Scan(&out.Filename, &out.ContentType, &out.SizeBytes, &out.Data, &out.UploadedAt, &status)
+	).Scan(&out.Filename, &out.ContentType, &out.SizeBytes, &out.ObjectKey, &out.UploadedAt, &status)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return LetterPDFData{}, ErrNotFound
+			return LetterPDFMeta{}, ErrNotFound
 		}
-		return LetterPDFData{}, mapPGError(err)
+		return LetterPDFMeta{}, mapPGError(err)
 	}
 	if !includeDrafts && status == StatusDraft {
-		return LetterPDFData{}, ErrNotFound
+		return LetterPDFMeta{}, ErrNotFound
 	}
 	out.UploadedAt = out.UploadedAt.UTC()
 	return out, nil
 }
 
-func (s *SQLStore) DeletePDF(ctx context.Context, letterID string) error {
+func (s *SQLStore) DeletePDFMeta(ctx context.Context, letterID string) (string, error) {
 	letterID = strings.TrimSpace(letterID)
 	if letterID == "" {
-		return ErrInvalidInput
+		return "", ErrInvalidInput
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer tx.Rollback()
 
@@ -547,25 +567,33 @@ func (s *SQLStore) DeletePDF(ctx context.Context, letterID string) error {
 	).Scan(&status, &globalScenario, &nationalScenario, &portfolioStrategy)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
+			return "", ErrNotFound
 		}
-		return mapPGError(err)
+		return "", mapPGError(err)
 	}
 
 	if status == StatusPublished && !HasAnyTextSection(globalScenario, nationalScenario, portfolioStrategy) {
-		return fmt.Errorf("%w: carta publicada sem seções de texto não pode ficar sem PDF", ErrInvalidInput)
+		return "", fmt.Errorf("%w: carta publicada sem seções de texto não pode ficar sem PDF", ErrInvalidInput)
 	}
 
-	res, err := tx.ExecContext(ctx, `DELETE FROM manager_letter_pdfs WHERE letter_id = $1`, letterID)
+	var objectKey string
+	err = tx.QueryRowContext(ctx, `DELETE FROM manager_letter_pdfs WHERE letter_id = $1 RETURNING object_key`, letterID).Scan(&objectKey)
 	if err != nil {
-		return mapPGError(err)
-	}
-	if affected, err := res.RowsAffected(); err == nil && affected > 0 {
-		if _, err := tx.ExecContext(ctx, `UPDATE manager_letters SET updated_at = now() WHERE id = $1`, letterID); err != nil {
-			return mapPGError(err)
+		if errors.Is(err, sql.ErrNoRows) {
+			if err := tx.Commit(); err != nil {
+				return "", err
+			}
+			return "", nil
 		}
+		return "", mapPGError(err)
 	}
-	return tx.Commit()
+	if _, err := tx.ExecContext(ctx, `UPDATE manager_letters SET updated_at = now() WHERE id = $1`, letterID); err != nil {
+		return "", mapPGError(err)
+	}
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+	return objectKey, nil
 }
 
 type rowScanner interface {
@@ -688,6 +716,8 @@ func mapPGError(err error) error {
 		switch pgErr.Code {
 		case "22P02", "22003":
 			return ErrInvalidInput
+		case "23503":
+			return ErrNotFound
 		}
 	}
 	return err

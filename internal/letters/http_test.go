@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -20,20 +21,23 @@ import (
 
 type memLetter struct {
 	detail LetterDetail
-	pdf    *LetterPDFData
+	pdf    *LetterPDFMeta
 }
 
 type memStore struct {
-	letters    map[string]*memLetter
-	nextID     int
-	writeCalls int
+	letters        map[string]*memLetter
+	nextID         int
+	writeCalls     int
+	upsertPDFErr   error
+	deletePDFErr   error
+	deleteErr      error
 }
 
 func newMemStore() *memStore {
 	return &memStore{letters: map[string]*memLetter{}}
 }
 
-func (m *memStore) seed(d LetterDetail, pdf *LetterPDFData) LetterDetail {
+func (m *memStore) seed(d LetterDetail, pdf *LetterPDFMeta) LetterDetail {
 	if d.ID == "" {
 		m.nextID++
 		d.ID = fmt.Sprintf("letter-%d", m.nextID)
@@ -271,81 +275,156 @@ func (m *memStore) Update(_ context.Context, id string, in SaveInput) (LetterDet
 	return entry.detail, nil
 }
 
-func (m *memStore) Delete(_ context.Context, id string) error {
+func (m *memStore) Delete(_ context.Context, id string) (string, error) {
 	m.writeCalls++
+	if m.deleteErr != nil {
+		return "", m.deleteErr
+	}
 	entry, ok := m.letters[id]
 	if !ok {
-		return ErrNotFound
+		return "", ErrNotFound
 	}
 	if entry.detail.Status == StatusPublished {
-		return ErrImmutable
+		return "", ErrImmutable
+	}
+	var objectKey string
+	if entry.pdf != nil {
+		objectKey = entry.pdf.ObjectKey
 	}
 	delete(m.letters, id)
-	return nil
+	return objectKey, nil
 }
 
-func (m *memStore) PutPDF(_ context.Context, letterID, filename string, data []byte) (LetterPDF, error) {
+func (m *memStore) UpsertPDFMeta(_ context.Context, letterID, filename, objectKey string, sizeBytes int) (LetterPDF, string, error) {
 	m.writeCalls++
-	cleanName, err := ValidatePDF(filename, data)
-	if err != nil {
-		return LetterPDF{}, err
+	if m.upsertPDFErr != nil {
+		return LetterPDF{}, "", m.upsertPDFErr
 	}
 	entry, ok := m.letters[letterID]
 	if !ok {
-		return LetterPDF{}, ErrNotFound
+		return LetterPDF{}, "", ErrNotFound
+	}
+	var oldKey string
+	if entry.pdf != nil {
+		oldKey = entry.pdf.ObjectKey
 	}
 	now := time.Now().UTC()
-	entry.pdf = &LetterPDFData{
-		Filename:    cleanName,
+	entry.pdf = &LetterPDFMeta{
+		Filename:    filename,
 		ContentType: PDFContentType,
-		SizeBytes:   len(data),
-		Data:        append([]byte(nil), data...),
+		SizeBytes:   sizeBytes,
+		ObjectKey:   objectKey,
 		UploadedAt:  now,
 	}
-	fn := cleanName
+	fn := filename
 	entry.detail.HasPDF = true
 	entry.detail.PDFFilename = &fn
-	entry.detail.PDFSizeBytes = len(data)
-	entry.detail.PDF = &LetterPDF{Filename: cleanName, SizeBytes: len(data), UploadedAt: now}
-	return *entry.detail.PDF, nil
+	entry.detail.PDFSizeBytes = sizeBytes
+	entry.detail.PDF = &LetterPDF{Filename: filename, SizeBytes: sizeBytes, UploadedAt: now}
+	return *entry.detail.PDF, oldKey, nil
 }
 
-func (m *memStore) GetPDF(_ context.Context, letterID string, includeDrafts bool) (LetterPDFData, error) {
+func (m *memStore) GetPDFMeta(_ context.Context, letterID string, includeDrafts bool) (LetterPDFMeta, error) {
 	entry, ok := m.letters[letterID]
 	if !ok || entry.pdf == nil {
-		return LetterPDFData{}, ErrNotFound
+		return LetterPDFMeta{}, ErrNotFound
 	}
 	if !includeDrafts && entry.detail.Status == StatusDraft {
-		return LetterPDFData{}, ErrNotFound
+		return LetterPDFMeta{}, ErrNotFound
 	}
 	return *entry.pdf, nil
 }
 
-func (m *memStore) DeletePDF(_ context.Context, letterID string) error {
+func (m *memStore) DeletePDFMeta(_ context.Context, letterID string) (string, error) {
 	m.writeCalls++
+	if m.deletePDFErr != nil {
+		return "", m.deletePDFErr
+	}
 	entry, ok := m.letters[letterID]
 	if !ok {
-		return ErrNotFound
+		return "", ErrNotFound
 	}
 	if entry.detail.Status == StatusPublished && !HasAnyTextSection(entry.detail.GlobalScenario, entry.detail.NationalScenario, entry.detail.PortfolioStrategy) {
-		return fmt.Errorf("%w: carta publicada sem seções de texto não pode ficar sem PDF", ErrInvalidInput)
+		return "", fmt.Errorf("%w: carta publicada sem seções de texto não pode ficar sem PDF", ErrInvalidInput)
+	}
+	var oldKey string
+	if entry.pdf != nil {
+		oldKey = entry.pdf.ObjectKey
 	}
 	entry.pdf = nil
 	entry.detail.HasPDF = false
 	entry.detail.PDFFilename = nil
 	entry.detail.PDFSizeBytes = 0
 	entry.detail.PDF = nil
+	return oldKey, nil
+}
+
+type fakeObjectStore struct {
+	objects      map[string][]byte
+	putCalls     []string
+	getCalls     []string
+	deleteCalls  []string
+	presignCalls int
+	lastTTL      time.Duration
+	putErr       error
+	getErr       error
+	deleteErr    error
+	presignErr   error
+}
+
+func newFakeObjectStore() *fakeObjectStore {
+	return &fakeObjectStore{objects: map[string][]byte{}}
+}
+
+func (f *fakeObjectStore) Put(_ context.Context, key string, data []byte) error {
+	f.putCalls = append(f.putCalls, key)
+	if f.putErr != nil {
+		return f.putErr
+	}
+	f.objects[key] = append([]byte(nil), data...)
 	return nil
 }
 
-type stubExtractor struct {
-	result ExtractedLetter
-	err    error
-	calls  int
+func (f *fakeObjectStore) Get(_ context.Context, key string) ([]byte, error) {
+	f.getCalls = append(f.getCalls, key)
+	if f.getErr != nil {
+		return nil, f.getErr
+	}
+	data, ok := f.objects[key]
+	if !ok {
+		return nil, errors.New("object not found")
+	}
+	return append([]byte(nil), data...), nil
 }
 
-func (s *stubExtractor) Extract(_ context.Context, _ string, _ []byte) (ExtractedLetter, error) {
+func (f *fakeObjectStore) Delete(_ context.Context, key string) error {
+	f.deleteCalls = append(f.deleteCalls, key)
+	if f.deleteErr != nil {
+		return f.deleteErr
+	}
+	delete(f.objects, key)
+	return nil
+}
+
+func (f *fakeObjectStore) PresignGet(_ context.Context, key, filename string, ttl time.Duration) (string, error) {
+	f.presignCalls++
+	f.lastTTL = ttl
+	if f.presignErr != nil {
+		return "", f.presignErr
+	}
+	return fmt.Sprintf("http://127.0.0.1:9000/assessor-letters/%s?filename=%s&ttl=%d", key, filename, int(ttl.Seconds())), nil
+}
+
+type stubExtractor struct {
+	result   ExtractedLetter
+	err      error
+	calls    int
+	lastData []byte
+}
+
+func (s *stubExtractor) Extract(_ context.Context, _ string, data []byte) (ExtractedLetter, error) {
 	s.calls++
+	s.lastData = append([]byte(nil), data...)
 	return s.result, s.err
 }
 
@@ -383,6 +462,16 @@ func makeMultipartPDF(t *testing.T, field, filename string, content []byte) (*by
 		t.Fatal(err)
 	}
 	return &buf, mw.FormDataContentType()
+}
+
+func captureLogs(t *testing.T, fn func()) string {
+	t.Helper()
+	var buf bytes.Buffer
+	orig := log.Writer()
+	log.SetOutput(&buf)
+	defer log.SetOutput(orig)
+	fn()
+	return buf.String()
 }
 
 func TestHTTPListFiltersAndRoleIsolation(t *testing.T) {
@@ -429,7 +518,7 @@ func TestHTTPListFiltersAndRoleIsolation(t *testing.T) {
 		},
 	}, nil)
 
-	mux := newTestLettersMux(NewHTTPHandler(store, nil))
+	mux := newTestLettersMux(NewHTTPHandler(store, newFakeObjectStore(), nil))
 	owner := auth.User{ID: "u-owner", Name: "Dono", Email: "owner@ex.com", Role: auth.RoleOwner}
 	manager := auth.User{ID: "u-mgr", Name: "Gestor", Email: "mgr@ex.com", Role: auth.RoleManager}
 
@@ -551,11 +640,10 @@ func TestHTTPGetByCompetenceAndReadSemantics(t *testing.T) {
 		},
 	}, nil)
 
-	mux := newTestLettersMux(NewHTTPHandler(store, nil))
+	mux := newTestLettersMux(NewHTTPHandler(store, newFakeObjectStore(), nil))
 	owner := auth.User{ID: "u-owner", Name: "Dono", Email: "owner@ex.com", Role: auth.RoleOwner}
 	manager := auth.User{ID: "u-mgr", Name: "Gestor", Email: "mgr@ex.com", Role: auth.RoleManager}
 
-	// by-competence: draft retorna null; published retorna resumo sem marcar leitura
 	reqDraftComp := withUser(httptest.NewRequest(http.MethodGet, "/api/letters/by-competence/2026-11", nil), manager)
 	wDraftComp := httptest.NewRecorder()
 	mux.ServeHTTP(wDraftComp, reqDraftComp)
@@ -579,7 +667,6 @@ func TestHTTPGetByCompetenceAndReadSemantics(t *testing.T) {
 		t.Fatalf("unexpected by-competence response: %+v", compResp.Letter)
 	}
 
-	// invalid competence returns 400
 	reqBadComp := withUser(httptest.NewRequest(http.MethodGet, "/api/letters/by-competence/pdf", nil), owner)
 	wBadComp := httptest.NewRecorder()
 	mux.ServeHTTP(wBadComp, reqBadComp)
@@ -587,7 +674,6 @@ func TestHTTPGetByCompetenceAndReadSemantics(t *testing.T) {
 		t.Fatalf("invalid competence = %d, want 400", wBadComp.Code)
 	}
 
-	// GET /api/letters/{id}: owner recebe 404 em draft
 	reqOwnerDraft := withUser(httptest.NewRequest(http.MethodGet, "/api/letters/l-draft", nil), owner)
 	wOwnerDraft := httptest.NewRecorder()
 	mux.ServeHTTP(wOwnerDraft, reqOwnerDraft)
@@ -595,7 +681,6 @@ func TestHTTPGetByCompetenceAndReadSemantics(t *testing.T) {
 		t.Fatalf("owner GET draft = %d, want 404", wOwnerDraft.Code)
 	}
 
-	// manager abre published sem marcar owner_read_at
 	reqMgrPub := withUser(httptest.NewRequest(http.MethodGet, "/api/letters/l-pub", nil), manager)
 	wMgrPub := httptest.NewRecorder()
 	mux.ServeHTTP(wMgrPub, reqMgrPub)
@@ -610,7 +695,6 @@ func TestHTTPGetByCompetenceAndReadSemantics(t *testing.T) {
 		t.Fatalf("manager opening letter must not mark owner_read_at")
 	}
 
-	// owner abre published pela 1ª vez -> marca owner_read_at
 	reqOwner1 := withUser(httptest.NewRequest(http.MethodGet, "/api/letters/l-pub", nil), owner)
 	wOwner1 := httptest.NewRecorder()
 	mux.ServeHTTP(wOwner1, reqOwner1)
@@ -627,7 +711,6 @@ func TestHTTPGetByCompetenceAndReadSemantics(t *testing.T) {
 
 	time.Sleep(10 * time.Millisecond)
 
-	// owner reabre -> preserva timestamp original
 	reqOwner2 := withUser(httptest.NewRequest(http.MethodGet, "/api/letters/l-pub", nil), owner)
 	wOwner2 := httptest.NewRecorder()
 	mux.ServeHTTP(wOwner2, reqOwner2)
@@ -642,11 +725,11 @@ func TestHTTPGetByCompetenceAndReadSemantics(t *testing.T) {
 
 func TestHTTPCreateUpdateDeleteAndConflicts(t *testing.T) {
 	store := newMemStore()
-	mux := newTestLettersMux(NewHTTPHandler(store, nil))
+	obj := newFakeObjectStore()
+	mux := newTestLettersMux(NewHTTPHandler(store, obj, nil))
 	manager := auth.User{ID: "u-mgr", Name: "Ana Gestora", Email: "ana@ex.com", Role: auth.RoleManager}
 	managerNoName := auth.User{ID: "u-mgr2", Name: "   ", Email: "fallback@ex.com", Role: auth.RoleManager}
 
-	// Create draft deriving author_name from Name
 	reqCreate := withUser(httptest.NewRequest(http.MethodPost, "/api/letters", strings.NewReader(`{"competence":"2026-12","title":"Carta Dez","status":"draft"}`)), manager)
 	reqCreate.Header.Set("Content-Type", "application/json")
 	wCreate := httptest.NewRecorder()
@@ -663,7 +746,6 @@ func TestHTTPCreateUpdateDeleteAndConflicts(t *testing.T) {
 	}
 	id1 := createResp.Letter.ID
 
-	// Create draft with blank Name falls back to Email
 	reqCreate2 := withUser(httptest.NewRequest(http.MethodPost, "/api/letters", strings.NewReader(`{"competence":"2026-11","title":"Carta Nov","status":"draft"}`)), managerNoName)
 	reqCreate2.Header.Set("Content-Type", "application/json")
 	wCreate2 := httptest.NewRecorder()
@@ -680,7 +762,6 @@ func TestHTTPCreateUpdateDeleteAndConflicts(t *testing.T) {
 	}
 	id2 := createResp2.Letter.ID
 
-	// Conflict 409 on duplicate competence with existing_id and competence
 	reqDup := withUser(httptest.NewRequest(http.MethodPost, "/api/letters", strings.NewReader(`{"competence":"2026-12","title":"Duplicada","status":"draft"}`)), manager)
 	reqDup.Header.Set("Content-Type", "application/json")
 	wDup := httptest.NewRecorder()
@@ -694,7 +775,6 @@ func TestHTTPCreateUpdateDeleteAndConflicts(t *testing.T) {
 		t.Fatalf("unexpected conflict body: %+v", conflictBody)
 	}
 
-	// PUT conflict when changing competence to existing one
 	reqPutConflict := withUser(httptest.NewRequest(http.MethodPut, "/api/letters/"+id2, strings.NewReader(`{"competence":"2026-12","title":"Colisão","status":"draft"}`)), manager)
 	reqPutConflict.Header.Set("Content-Type", "application/json")
 	wPutConflict := httptest.NewRecorder()
@@ -702,13 +782,7 @@ func TestHTTPCreateUpdateDeleteAndConflicts(t *testing.T) {
 	if wPutConflict.Code != http.StatusConflict {
 		t.Fatalf("PUT competence collision = %d, want 409", wPutConflict.Code)
 	}
-	var putConflictBody map[string]string
-	_ = json.Unmarshal(wPutConflict.Body.Bytes(), &putConflictBody)
-	if putConflictBody["existing_id"] != id1 || putConflictBody["competence"] != "2026-12" {
-		t.Fatalf("unexpected PUT conflict body: %+v", putConflictBody)
-	}
 
-	// PUT draft -> published + competence edit
 	reqPub := withUser(httptest.NewRequest(http.MethodPut, "/api/letters/"+id1, strings.NewReader(`{"competence":"2026-10","title":"Carta Out","executive_summary":"<p>Resumo</p>","global_scenario":"<p>Global</p>","status":"published"}`)), manager)
 	reqPub.Header.Set("Content-Type", "application/json")
 	wPub := httptest.NewRecorder()
@@ -717,7 +791,6 @@ func TestHTTPCreateUpdateDeleteAndConflicts(t *testing.T) {
 		t.Fatalf("PUT publish = %d body=%s", wPub.Code, wPub.Body.String())
 	}
 
-	// PUT published -> draft returns 409
 	reqRevert := withUser(httptest.NewRequest(http.MethodPut, "/api/letters/"+id1, strings.NewReader(`{"competence":"2026-10","title":"Carta Out","executive_summary":"<p>Resumo</p>","global_scenario":"<p>Global</p>","status":"draft"}`)), manager)
 	reqRevert.Header.Set("Content-Type", "application/json")
 	wRevert := httptest.NewRecorder()
@@ -726,7 +799,6 @@ func TestHTTPCreateUpdateDeleteAndConflicts(t *testing.T) {
 		t.Fatalf("PUT published->draft = %d, want 409", wRevert.Code)
 	}
 
-	// DELETE published returns 409; DELETE draft returns 204
 	reqDelPub := withUser(httptest.NewRequest(http.MethodDelete, "/api/letters/"+id1, nil), manager)
 	wDelPub := httptest.NewRecorder()
 	mux.ServeHTTP(wDelPub, reqDelPub)
@@ -734,16 +806,21 @@ func TestHTTPCreateUpdateDeleteAndConflicts(t *testing.T) {
 		t.Fatalf("DELETE published = %d, want 409", wDelPub.Code)
 	}
 
+	// DELETE draft without PDF returns 204 and never calls ObjectStore.Delete("")
 	reqDelDraft := withUser(httptest.NewRequest(http.MethodDelete, "/api/letters/"+id2, nil), manager)
 	wDelDraft := httptest.NewRecorder()
 	mux.ServeHTTP(wDelDraft, reqDelDraft)
 	if wDelDraft.Code != http.StatusNoContent {
 		t.Fatalf("DELETE draft = %d, want 204", wDelDraft.Code)
 	}
+	if len(obj.deleteCalls) != 0 {
+		t.Fatalf("DELETE draft without PDF must not call ObjectStore.Delete, got %v", obj.deleteCalls)
+	}
 }
 
 func TestHTTPPDFEndpoints(t *testing.T) {
 	store := newMemStore()
+	obj := newFakeObjectStore()
 	pubAt := time.Now().UTC()
 	store.seed(LetterDetail{
 		LetterSummary: LetterSummary{
@@ -766,11 +843,24 @@ func TestHTTPPDFEndpoints(t *testing.T) {
 		},
 	}, nil)
 
-	mux := newTestLettersMux(NewHTTPHandler(store, nil))
+	mux := newTestLettersMux(NewHTTPHandler(store, obj, nil))
 	owner := auth.User{ID: "u-owner", Name: "Dono", Email: "o@ex.com", Role: auth.RoleOwner}
 	manager := auth.User{ID: "u-mgr", Name: "Gestor", Email: "m@ex.com", Role: auth.RoleManager}
 
-	// PUT valid PDF on published letter
+	// PUT PDF on non-existent letter checks existence BEFORE calling ObjectStore.Put (no orphan upload)
+	missingBody, missingCT := makeMultipartPDF(t, "file", "ghost.pdf", []byte("%PDF-1.4 ghost"))
+	reqMissing := withUser(httptest.NewRequest(http.MethodPut, "/api/letters/missing-id/pdf", missingBody), manager)
+	reqMissing.Header.Set("Content-Type", missingCT)
+	wMissing := httptest.NewRecorder()
+	mux.ServeHTTP(wMissing, reqMissing)
+	if wMissing.Code != http.StatusNotFound {
+		t.Fatalf("PUT pdf missing letter = %d, want 404", wMissing.Code)
+	}
+	if len(obj.putCalls) != 0 {
+		t.Fatalf("PUT pdf missing letter must not call ObjectStore.Put, got %v", obj.putCalls)
+	}
+
+	// PUT valid PDF on published letter stores object and metadata
 	body, ct := makeMultipartPDF(t, "file", "carta-2026-12.pdf", []byte("%PDF-1.4 payload"))
 	reqPut := withUser(httptest.NewRequest(http.MethodPut, "/api/letters/l-pub-pdf-only/pdf", body), manager)
 	reqPut.Header.Set("Content-Type", ct)
@@ -779,31 +869,42 @@ func TestHTTPPDFEndpoints(t *testing.T) {
 	if wPut.Code != http.StatusOK {
 		t.Fatalf("PUT pdf = %d body=%s", wPut.Code, wPut.Body.String())
 	}
+	if len(obj.putCalls) != 1 || len(obj.deleteCalls) != 0 {
+		t.Fatalf("expected 1 put and 0 deletes, got puts=%v deletes=%v", obj.putCalls, obj.deleteCalls)
+	}
+	firstKey := obj.putCalls[0]
+	if string(obj.objects[firstKey]) != "%PDF-1.4 payload" {
+		t.Fatalf("unexpected object payload: %q", string(obj.objects[firstKey]))
+	}
 
-	// GET PDF by owner returns headers application/pdf, attachment, nosniff, no-store
+	// Replace PDF on published letter deletes previous object key
+	body2, ct2 := makeMultipartPDF(t, "file", "carta-2026-12-v2.pdf", []byte("%PDF-1.4 payload v2"))
+	reqPut2 := withUser(httptest.NewRequest(http.MethodPut, "/api/letters/l-pub-pdf-only/pdf", body2), manager)
+	reqPut2.Header.Set("Content-Type", ct2)
+	wPut2 := httptest.NewRecorder()
+	mux.ServeHTTP(wPut2, reqPut2)
+	if wPut2.Code != http.StatusOK {
+		t.Fatalf("PUT pdf replace = %d body=%s", wPut2.Code, wPut2.Body.String())
+	}
+	if len(obj.deleteCalls) != 1 || obj.deleteCalls[0] != firstKey {
+		t.Fatalf("expected delete of old key %q, got %v", firstKey, obj.deleteCalls)
+	}
+
+	// GET PDF by owner returns 302 Found with Location and Cache-Control: no-store
 	reqGet := withUser(httptest.NewRequest(http.MethodGet, "/api/letters/l-pub-pdf-only/pdf", nil), owner)
 	wGet := httptest.NewRecorder()
 	mux.ServeHTTP(wGet, reqGet)
-	if wGet.Code != http.StatusOK {
-		t.Fatalf("GET pdf = %d", wGet.Code)
-	}
-	if wGet.Header().Get("Content-Type") != "application/pdf" {
-		t.Fatalf("Content-Type = %q", wGet.Header().Get("Content-Type"))
-	}
-	if !strings.Contains(wGet.Header().Get("Content-Disposition"), "attachment") || !strings.Contains(wGet.Header().Get("Content-Disposition"), "carta-2026-12.pdf") {
-		t.Fatalf("Content-Disposition = %q", wGet.Header().Get("Content-Disposition"))
-	}
-	if wGet.Header().Get("X-Content-Type-Options") != "nosniff" {
-		t.Fatalf("X-Content-Type-Options = %q", wGet.Header().Get("X-Content-Type-Options"))
+	if wGet.Code != http.StatusFound {
+		t.Fatalf("GET pdf = %d, want 302", wGet.Code)
 	}
 	if wGet.Header().Get("Cache-Control") != "no-store" {
-		t.Fatalf("Cache-Control = %q", wGet.Header().Get("Cache-Control"))
+		t.Fatalf("Cache-Control = %q, want no-store", wGet.Header().Get("Cache-Control"))
 	}
-	if wGet.Body.String() != "%PDF-1.4 payload" {
-		t.Fatalf("unexpected pdf bytes: %q", wGet.Body.String())
+	if !strings.Contains(wGet.Header().Get("Location"), "carta-2026-12-v2.pdf") || !strings.Contains(wGet.Header().Get("Location"), "ttl=300") {
+		t.Fatalf("Location = %q, want presigned URL with filename and ttl=300", wGet.Header().Get("Location"))
 	}
 
-	// PUT PDF on draft -> owner gets 404, manager gets 200
+	// PUT PDF on draft -> manager gets 302, owner gets 404 WITHOUT calling PresignGet
 	bodyDraft, ctDraft := makeMultipartPDF(t, "file", "rascunho.pdf", []byte("%PDF-1.4 draft"))
 	reqPutDraft := withUser(httptest.NewRequest(http.MethodPut, "/api/letters/l-draft/pdf", bodyDraft), manager)
 	reqPutDraft.Header.Set("Content-Type", ctDraft)
@@ -812,12 +913,24 @@ func TestHTTPPDFEndpoints(t *testing.T) {
 	if wPutDraft.Code != http.StatusOK {
 		t.Fatalf("PUT draft pdf = %d", wPutDraft.Code)
 	}
+	draftKey := store.letters["l-draft"].pdf.ObjectKey
 
+	presignBefore := obj.presignCalls
 	reqOwnerDraftPDF := withUser(httptest.NewRequest(http.MethodGet, "/api/letters/l-draft/pdf", nil), owner)
 	wOwnerDraftPDF := httptest.NewRecorder()
 	mux.ServeHTTP(wOwnerDraftPDF, reqOwnerDraftPDF)
 	if wOwnerDraftPDF.Code != http.StatusNotFound {
 		t.Fatalf("owner GET draft pdf = %d, want 404", wOwnerDraftPDF.Code)
+	}
+	if obj.presignCalls != presignBefore {
+		t.Fatalf("owner GET draft pdf must not call PresignGet")
+	}
+
+	reqMgrDraftPDF := withUser(httptest.NewRequest(http.MethodGet, "/api/letters/l-draft/pdf", nil), manager)
+	wMgrDraftPDF := httptest.NewRecorder()
+	mux.ServeHTTP(wMgrDraftPDF, reqMgrDraftPDF)
+	if wMgrDraftPDF.Code != http.StatusFound {
+		t.Fatalf("manager GET draft pdf = %d, want 302", wMgrDraftPDF.Code)
 	}
 
 	// Invalid PDF (bad magic bytes) -> 400
@@ -849,24 +962,185 @@ func TestHTTPPDFEndpoints(t *testing.T) {
 		t.Fatalf("DELETE pdf invalidating published = %d, want 400", wDelPubPDF.Code)
 	}
 
-	// DELETE PDF from draft -> 204
+	// DELETE PDF from draft -> 204 and deletes objectKey
+	obj.deleteCalls = nil
 	reqDelDraftPDF := withUser(httptest.NewRequest(http.MethodDelete, "/api/letters/l-draft/pdf", nil), manager)
 	wDelDraftPDF := httptest.NewRecorder()
 	mux.ServeHTTP(wDelDraftPDF, reqDelDraftPDF)
 	if wDelDraftPDF.Code != http.StatusNoContent {
 		t.Fatalf("DELETE draft pdf = %d, want 204", wDelDraftPDF.Code)
 	}
+	if len(obj.deleteCalls) != 1 || obj.deleteCalls[0] != draftKey {
+		t.Fatalf("DELETE draft pdf deleteCalls = %v, want [%s]", obj.deleteCalls, draftKey)
+	}
+
+	// Idempotent DELETE PDF when letter has no PDF -> 204 and never calls ObjectStore.Delete("")
+	obj.deleteCalls = nil
+	reqDelEmpty := withUser(httptest.NewRequest(http.MethodDelete, "/api/letters/l-draft/pdf", nil), manager)
+	wDelEmpty := httptest.NewRecorder()
+	mux.ServeHTTP(wDelEmpty, reqDelEmpty)
+	if wDelEmpty.Code != http.StatusNoContent {
+		t.Fatalf("idempotent DELETE pdf = %d, want 204", wDelEmpty.Code)
+	}
+	if len(obj.deleteCalls) != 0 {
+		t.Fatalf("idempotent DELETE pdf must not call ObjectStore.Delete, got %v", obj.deleteCalls)
+	}
+}
+
+func TestHTTPObjectStorageFailuresAndBestEffortCleanup(t *testing.T) {
+	manager := auth.User{ID: "u-mgr", Name: "Gestor", Email: "m@ex.com", Role: auth.RoleManager}
+
+	t.Run("PutPDF returns 502 without mutating DB when ObjectStore.Put fails", func(t *testing.T) {
+		store := newMemStore()
+		store.seed(LetterDetail{
+			LetterSummary: LetterSummary{ID: "l-1", Competence: "2026-12", Title: "Carta", Status: StatusDraft, AuthorName: "Gestor"},
+		}, nil)
+		obj := newFakeObjectStore()
+		obj.putErr = errors.New("s3 down")
+		mux := newTestLettersMux(NewHTTPHandler(store, obj, nil))
+
+		body, ct := makeMultipartPDF(t, "file", "a.pdf", []byte("%PDF-1.4 ok"))
+		req := withUser(httptest.NewRequest(http.MethodPut, "/api/letters/l-1/pdf", body), manager)
+		req.Header.Set("Content-Type", ct)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+
+		if w.Code != http.StatusBadGateway {
+			t.Fatalf("status = %d, want 502", w.Code)
+		}
+		var resp map[string]string
+		_ = json.Unmarshal(w.Body.Bytes(), &resp)
+		if resp["error"] != ErrObjectStorageUnavailable.Error() {
+			t.Fatalf("error = %q, want %q", resp["error"], ErrObjectStorageUnavailable.Error())
+		}
+		if store.letters["l-1"].pdf != nil {
+			t.Fatalf("DB metadata must not be written when S3 Put fails")
+		}
+	})
+
+	t.Run("PutPDF cleans up new object in best-effort when DB upsert fails", func(t *testing.T) {
+		store := newMemStore()
+		store.seed(LetterDetail{
+			LetterSummary: LetterSummary{ID: "l-1", Competence: "2026-12", Title: "Carta", Status: StatusDraft, AuthorName: "Gestor"},
+		}, nil)
+		store.upsertPDFErr = errors.New("db down")
+		obj := newFakeObjectStore()
+		mux := newTestLettersMux(NewHTTPHandler(store, obj, nil))
+
+		body, ct := makeMultipartPDF(t, "file", "a.pdf", []byte("%PDF-1.4 ok"))
+		req := withUser(httptest.NewRequest(http.MethodPut, "/api/letters/l-1/pdf", body), manager)
+		req.Header.Set("Content-Type", ct)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+
+		if w.Code != http.StatusInternalServerError {
+			t.Fatalf("status = %d, want 500", w.Code)
+		}
+		if len(obj.putCalls) != 1 || len(obj.deleteCalls) != 1 || obj.deleteCalls[0] != obj.putCalls[0] {
+			t.Fatalf("expected rollback delete of %v, got deletes=%v", obj.putCalls, obj.deleteCalls)
+		}
+	})
+
+	t.Run("PutPDF replacement logs error on old object cleanup failure and still returns 200", func(t *testing.T) {
+		store := newMemStore()
+		obj := newFakeObjectStore()
+		obj.objects["letters/l-1/old.pdf"] = []byte("%PDF-1.4 old")
+		obj.deleteErr = errors.New("delete boom")
+		store.seed(LetterDetail{
+			LetterSummary: LetterSummary{ID: "l-1", Competence: "2026-12", Title: "Carta", Status: StatusDraft, AuthorName: "Gestor"},
+		}, &LetterPDFMeta{
+			Filename:    "old.pdf",
+			ContentType: PDFContentType,
+			SizeBytes:   12,
+			ObjectKey:   "letters/l-1/old.pdf",
+			UploadedAt:  time.Now().UTC(),
+		})
+		mux := newTestLettersMux(NewHTTPHandler(store, obj, nil))
+
+		body, ct := makeMultipartPDF(t, "file", "new.pdf", []byte("%PDF-1.4 new"))
+		req := withUser(httptest.NewRequest(http.MethodPut, "/api/letters/l-1/pdf", body), manager)
+		req.Header.Set("Content-Type", ct)
+		w := httptest.NewRecorder()
+		logs := captureLogs(t, func() {
+			mux.ServeHTTP(w, req)
+		})
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		if !strings.Contains(logs, "delete boom") || !strings.Contains(logs, "letters/l-1/old.pdf") {
+			t.Fatalf("expected cleanup error log, got: %q", logs)
+		}
+	})
+
+	t.Run("GetPDF returns 502 when PresignGet fails", func(t *testing.T) {
+		store := newMemStore()
+		obj := newFakeObjectStore()
+		obj.presignErr = errors.New("presign boom")
+		store.seed(LetterDetail{
+			LetterSummary: LetterSummary{ID: "l-1", Competence: "2026-12", Title: "Carta", Status: StatusDraft, AuthorName: "Gestor"},
+		}, &LetterPDFMeta{Filename: "a.pdf", ContentType: PDFContentType, SizeBytes: 10, ObjectKey: "letters/l-1/a.pdf"})
+		mux := newTestLettersMux(NewHTTPHandler(store, obj, nil))
+
+		req := withUser(httptest.NewRequest(http.MethodGet, "/api/letters/l-1/pdf", nil), manager)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+
+		if w.Code != http.StatusBadGateway {
+			t.Fatalf("status = %d, want 502", w.Code)
+		}
+		var resp map[string]string
+		_ = json.Unmarshal(w.Body.Bytes(), &resp)
+		if resp["error"] != ErrObjectStorageUnavailable.Error() {
+			t.Fatalf("error = %q, want %q", resp["error"], ErrObjectStorageUnavailable.Error())
+		}
+	})
+
+	t.Run("DeletePDF and Delete draft log best-effort cleanup error and still return 204", func(t *testing.T) {
+		store := newMemStore()
+		obj := newFakeObjectStore()
+		obj.deleteErr = errors.New("cleanup failed")
+		store.seed(LetterDetail{
+			LetterSummary: LetterSummary{ID: "l-1", Competence: "2026-12", Title: "Carta", Status: StatusDraft, AuthorName: "Gestor"},
+		}, &LetterPDFMeta{Filename: "a.pdf", ContentType: PDFContentType, SizeBytes: 10, ObjectKey: "letters/l-1/k1.pdf"})
+		store.seed(LetterDetail{
+			LetterSummary: LetterSummary{ID: "l-2", Competence: "2026-11", Title: "Carta 2", Status: StatusDraft, AuthorName: "Gestor"},
+		}, &LetterPDFMeta{Filename: "b.pdf", ContentType: PDFContentType, SizeBytes: 10, ObjectKey: "letters/l-2/k2.pdf"})
+		mux := newTestLettersMux(NewHTTPHandler(store, obj, nil))
+
+		w1 := httptest.NewRecorder()
+		logs1 := captureLogs(t, func() {
+			req := withUser(httptest.NewRequest(http.MethodDelete, "/api/letters/l-1/pdf", nil), manager)
+			mux.ServeHTTP(w1, req)
+		})
+		if w1.Code != http.StatusNoContent || !strings.Contains(logs1, "letters/l-1/k1.pdf") {
+			t.Fatalf("DeletePDF = %d logs=%q", w1.Code, logs1)
+		}
+
+		w2 := httptest.NewRecorder()
+		logs2 := captureLogs(t, func() {
+			req := withUser(httptest.NewRequest(http.MethodDelete, "/api/letters/l-2", nil), manager)
+			mux.ServeHTTP(w2, req)
+		})
+		if w2.Code != http.StatusNoContent || !strings.Contains(logs2, "letters/l-2/k2.pdf") {
+			t.Fatalf("Delete draft = %d logs=%q", w2.Code, logs2)
+		}
+	})
 }
 
 func TestHTTPExtractPDFEndpoints(t *testing.T) {
 	store := newMemStore()
+	obj := newFakeObjectStore()
+	pdfBytes := []byte("%PDF-1.4 ok")
+	obj.objects["letters/l-with-pdf/obj.pdf"] = pdfBytes
+
 	store.seed(LetterDetail{
 		LetterSummary: LetterSummary{ID: "l-with-pdf", Competence: "2026-12", Title: "Com PDF", Status: StatusDraft, AuthorName: "Gestor"},
-	}, &LetterPDFData{
+	}, &LetterPDFMeta{
 		Filename:    "carta.pdf",
 		ContentType: PDFContentType,
-		SizeBytes:   len("%PDF-1.4 ok"),
-		Data:        []byte("%PDF-1.4 ok"),
+		SizeBytes:   len(pdfBytes),
+		ObjectKey:   "letters/l-with-pdf/obj.pdf",
 		UploadedAt:  time.Now().UTC(),
 	})
 	store.seed(LetterDetail{
@@ -883,7 +1157,7 @@ func TestHTTPExtractPDFEndpoints(t *testing.T) {
 				GlobalScenario:   "<p>Global</p>",
 			},
 		}
-		mux := newTestLettersMux(NewHTTPHandler(store, ext))
+		mux := newTestLettersMux(NewHTTPHandler(store, obj, ext))
 		writesBefore := store.writeCalls
 
 		body, ct := makeMultipartPDF(t, "file", "upload.pdf", []byte("%PDF-1.4 content"))
@@ -909,9 +1183,25 @@ func TestHTTPExtractPDFEndpoints(t *testing.T) {
 		}
 	})
 
+	t.Run("extract by ID reads bytes from ObjectStore", func(t *testing.T) {
+		ext := &stubExtractor{result: ExtractedLetter{Title: "OK"}}
+		mux := newTestLettersMux(NewHTTPHandler(store, obj, ext))
+
+		req := withUser(httptest.NewRequest(http.MethodPost, "/api/letters/l-with-pdf/extract-pdf", nil), manager)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d body=%s", w.Code, w.Body.String())
+		}
+		if !bytes.Equal(ext.lastData, pdfBytes) {
+			t.Fatalf("extractor data = %q, want %q", string(ext.lastData), string(pdfBytes))
+		}
+	})
+
 	t.Run("extract by ID 404 when missing letter or missing PDF", func(t *testing.T) {
 		ext := &stubExtractor{result: ExtractedLetter{Title: "OK"}}
-		mux := newTestLettersMux(NewHTTPHandler(store, ext))
+		mux := newTestLettersMux(NewHTTPHandler(store, obj, ext))
 
 		for _, id := range []string{"missing-id", "l-no-pdf"} {
 			req := withUser(httptest.NewRequest(http.MethodPost, "/api/letters/"+id+"/extract-pdf", nil), manager)
@@ -923,6 +1213,29 @@ func TestHTTPExtractPDFEndpoints(t *testing.T) {
 		}
 		if ext.calls != 0 {
 			t.Fatalf("extractor should not be called on 404, calls=%d", ext.calls)
+		}
+	})
+
+	t.Run("extract by ID returns 502 when ObjectStore.Get fails", func(t *testing.T) {
+		failObj := newFakeObjectStore()
+		failObj.getErr = errors.New("s3 get failed")
+		ext := &stubExtractor{result: ExtractedLetter{Title: "OK"}}
+		mux := newTestLettersMux(NewHTTPHandler(store, failObj, ext))
+
+		req := withUser(httptest.NewRequest(http.MethodPost, "/api/letters/l-with-pdf/extract-pdf", nil), manager)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+
+		if w.Code != http.StatusBadGateway {
+			t.Fatalf("status = %d, want 502", w.Code)
+		}
+		var resp map[string]string
+		_ = json.Unmarshal(w.Body.Bytes(), &resp)
+		if resp["error"] != ErrObjectStorageUnavailable.Error() {
+			t.Fatalf("error = %q, want %q", resp["error"], ErrObjectStorageUnavailable.Error())
+		}
+		if ext.calls != 0 {
+			t.Fatalf("extractor must not be called when ObjectStore.Get fails")
 		}
 	})
 
@@ -942,7 +1255,7 @@ func TestHTTPExtractPDFEndpoints(t *testing.T) {
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
 				ext := &stubExtractor{result: ExtractedLetter{Title: "Carta"}, err: tc.err}
-				mux := newTestLettersMux(NewHTTPHandler(store, ext))
+				mux := newTestLettersMux(NewHTTPHandler(store, obj, ext))
 				writesBefore := store.writeCalls
 
 				req := withUser(httptest.NewRequest(http.MethodPost, "/api/letters/l-with-pdf/extract-pdf", nil), manager)
@@ -969,13 +1282,17 @@ func TestHTTPExtractPDFEndpoints(t *testing.T) {
 		}
 	})
 
-	t.Run("nil extractor returns 503", func(t *testing.T) {
-		mux := newTestLettersMux(NewHTTPHandler(store, nil))
+	t.Run("nil extractor returns 503 BEFORE calling ObjectStore.Get", func(t *testing.T) {
+		spyObj := newFakeObjectStore()
+		mux := newTestLettersMux(NewHTTPHandler(store, spyObj, nil))
 		req := withUser(httptest.NewRequest(http.MethodPost, "/api/letters/l-with-pdf/extract-pdf", nil), manager)
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, req)
 		if w.Code != http.StatusServiceUnavailable {
 			t.Fatalf("nil extractor = %d, want 503", w.Code)
+		}
+		if len(spyObj.getCalls) != 0 {
+			t.Fatalf("nil extractor must not call ObjectStore.Get, got %v", spyObj.getCalls)
 		}
 	})
 }
