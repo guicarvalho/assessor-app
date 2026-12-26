@@ -953,6 +953,15 @@ func TestHTTPExtractPDFEndpoints(t *testing.T) {
 					b, _ := io.ReadAll(w.Body)
 					t.Fatalf("status = %d, want %d (body=%s)", w.Code, tc.wantCode, string(b))
 				}
+				if tc.wantCode == http.StatusBadGateway {
+					var body map[string]string
+					if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+						t.Fatalf("decode 502 body: %v", err)
+					}
+					if body["error"] != ErrUpstream.Error() {
+						t.Fatalf("502 error = %q, want generic %q", body["error"], ErrUpstream.Error())
+					}
+				}
 				if store.writeCalls != writesBefore {
 					t.Fatalf("extract-pdf must not mutate store")
 				}

@@ -50,4 +50,7 @@ Regra de execução: **Test-First** (escrever teste vermelho antes da implementa
 
 ## Review Fixes Log
 
-<!-- Preenchido apenas se houver lotes de correção pós-revisão: - [X] [HIGH] <achado> -> <correção aplicada> -->
+- [X] [MEDIUM] `internal/letters/http.go:100` (`writeExtractError` retornando `err.Error()` bruto no ramo 502) -> registrado detalhe no log com `log.Printf` e retornado `ErrUpstream.Error()` genérico ao cliente.
+- [X] [MEDIUM] `web/letters.js:1078-1079` (`:1098-1099`, `:1127-1128`, `openRead` limpando o toast de confirmação de publicação) -> movido `showStatus(...)` para depois de `await openRead(...)` em `saveLetter`.
+- [X] [LOW] `internal/letters/http.go:84-86` (`writeStoreError` sem log no ramo 500) -> adicionado `log.Printf` no ramo `default`.
+- [X] [LOW] `web/letters.js:132` (`sanitizeRichFragment` sem descartar `math`, `template`, `noscript`, `head`, `title`) -> alinhada lista de tags descartadas com `internal/letters/sanitize.go`.

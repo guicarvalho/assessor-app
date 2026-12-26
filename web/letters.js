@@ -130,7 +130,12 @@
         }
         if (child.nodeType !== Node.ELEMENT_NODE) continue;
         let tag = child.tagName.toLowerCase();
-        if (tag === 'script' || tag === 'style' || tag === 'iframe' || tag === 'object' || tag === 'embed' || tag === 'svg') {
+        if (
+          tag === 'script' || tag === 'style' || tag === 'iframe' ||
+          tag === 'object' || tag === 'embed' || tag === 'svg' ||
+          tag === 'math' || tag === 'template' || tag === 'noscript' ||
+          tag === 'head' || tag === 'title'
+        ) {
           continue;
         }
         if (tag === 'b') tag = 'strong';
@@ -1086,8 +1091,8 @@
             body: JSON.stringify({ ...payload, status: 'published' }),
           });
           editorState.status = pubRes.letter.status;
-          showStatus('Carta publicada com sucesso.');
           await openRead(editorState.id, { push: true });
+          showStatus('Carta publicada com sucesso.');
           return;
         }
 
@@ -1106,8 +1111,8 @@
         editorState.id = created.letter.id;
         editorState.status = created.letter.status;
         if (targetStatus === 'published') {
-          showStatus('Carta publicada com sucesso.');
           await openRead(editorState.id, { push: true });
+          showStatus('Carta publicada com sucesso.');
         } else {
           showStatus('Rascunho salvo.');
           syncEditorControls();
@@ -1137,8 +1142,9 @@
       }
 
       if (targetStatus === 'published') {
-        showStatus(payload.status === 'published' && updated.letter.published_at ? 'Carta salva e publicada.' : 'Carta publicada.');
+        const msg = payload.status === 'published' && updated.letter.published_at ? 'Carta salva e publicada.' : 'Carta publicada.';
         await openRead(editorState.id, { push: true });
+        showStatus(msg);
       } else {
         showStatus('Rascunho atualizado.');
         syncEditorControls();

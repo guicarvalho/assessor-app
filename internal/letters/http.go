@@ -82,6 +82,7 @@ func writeStoreError(w http.ResponseWriter, err error) {
 	case errors.Is(err, ErrInvalidInput):
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 	default:
+		log.Printf("letters store error: %v", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "erro interno"})
 	}
 }
@@ -97,7 +98,8 @@ func writeExtractError(w http.ResponseWriter, err error) {
 	case errors.Is(err, ErrInvalidInput):
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 	default:
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		log.Printf("letters extract error: %v", err)
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": ErrUpstream.Error()})
 	}
 }
 
