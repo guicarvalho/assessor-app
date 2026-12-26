@@ -12,7 +12,7 @@ Se a porta 8080 estiver ocupada, use `APP_PORT=18080 docker compose up --build` 
 
 O workflow em `.github/workflows/deploy.yml` valida a branch `main` e, após os checks, chama `deploy-app assessor` no host configurado no Environment `production`. Cadastre nele `VPS_DEPLOY_KEY` (chave privada CI) e as variáveis `VPS_HOST` e `VPS_KNOWN_HOSTS` (linhas verificadas da chave SSH do host). A chave pública correspondente precisa ser adicionada a `ci_deploy_keys` no `infra-vps` e instalada com `make apply`; a chave de CI é diferente da deploy key de leitura que a VPS usa para clonar este repositório.
 
-O deploy usa `compose.prod.yaml`: o serviço entra nas redes externas `vps_web` e `vps_private`, com alias `assessor-web`, sem publicar portas e sem criar banco local. Configure `DATABASE_URL` e as variáveis de bootstrap no `.env` da VPS. Antes do primeiro deploy, crie os recursos isolados do app e aplique, nessa ordem, `migrations/001_portfolio.sql` até `migrations/004_movements.sql` no banco vazio; as migrações não são executadas automaticamente em bancos existentes. O domínio e sua rota Caddy são configurados no repositório `infra-vps` após o domínio ser definido.
+O deploy usa `compose.prod.yaml`: o serviço entra nas redes externas `vps_web` e `vps_private`, com alias `assessor-web`, sem publicar portas e sem criar banco local. Configure `DATABASE_URL` e as variáveis de bootstrap no `.env` da VPS. Antes do primeiro deploy, crie os recursos isolados do app e aplique, nessa ordem, `migrations/001_portfolio.sql` até `migrations/005_manager_letters.sql` no banco vazio; as migrações não são executadas automaticamente em bancos existentes. O domínio e sua rota Caddy são configurados no repositório `infra-vps` após o domínio ser definido.
 
 Os dados ficam no volume Docker `postgres_data`. Para parar, execute `docker compose down`; não inclua `-v` se quiser preservar os dados. Os scripts em `migrations/` são executados automaticamente apenas na criação inicial do volume PostgreSQL; em bancos existentes, aplique manualmente as migrações pendentes antes de subir a nova versão:
 
@@ -20,6 +20,7 @@ Os dados ficam no volume Docker `postgres_data`. Para parar, execute `docker com
 docker compose exec -T db psql -U assessor -d assessor < migrations/002_users_auth.sql
 docker compose exec -T db psql -U assessor -d assessor < migrations/003_recommendations.sql
 docker compose exec -T db psql -U assessor -d assessor < migrations/004_movements.sql
+docker compose exec -T db psql -U assessor -d assessor < migrations/005_manager_letters.sql
 ```
 
 ### Primeiro acesso (bootstrap do proprietário)
@@ -67,6 +68,7 @@ docker compose exec -T db psql -U assessor -d assessor_test < migrations/001_por
 docker compose exec -T db psql -U assessor -d assessor_test < migrations/002_users_auth.sql
 docker compose exec -T db psql -U assessor -d assessor_test < migrations/003_recommendations.sql
 docker compose exec -T db psql -U assessor -d assessor_test < migrations/004_movements.sql
+docker compose exec -T db psql -U assessor -d assessor_test < migrations/005_manager_letters.sql
 docker run --rm --network assessor_default -v "$PWD:/src" -w /src \
   -e TEST_DATABASE_URL='postgres://assessor:assessor@db:5432/assessor_test?sslmode=disable' \
   golang:1.27 go test ./... -count=1
