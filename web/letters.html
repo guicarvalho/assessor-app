@@ -152,18 +152,12 @@
       </div>
 
       <!-- Vista 3: Editor do gestor -->
-      <div id="letters-editor-view" class="editor" hidden>
-        <div class="letter-topbar">
+      <div id="letters-editor-view" class="letter-editor-view" hidden>
+        <div class="letter-editor-back">
           <button id="editor-back-btn" class="letter-back-link" type="button">
             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-left" aria-hidden="true" data-lucide="arrow-left"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
             <span>Voltar para Cartas mensais</span>
           </button>
-          <div class="letter-topbar-actions">
-            <button id="editor-preview-top-btn" class="secondary letter-action-btn" type="button">
-              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-eye" aria-hidden="true" data-lucide="eye"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>
-              <span>Pré-visualizar</span>
-            </button>
-          </div>
         </div>
 
         <div class="heading letter-editor-heading">
@@ -174,6 +168,11 @@
             </div>
             <p class="heading-subtitle">Contextualize os eventos do mercado global e nacional e conecte à estratégia da carteira</p>
           </div>
+          <div class="letter-editor-head-actions">
+            <button id="editor-preview-top-btn" class="secondary letter-action-btn" type="button">
+              <span>Pré-visualizar</span>
+            </button>
+          </div>
         </div>
 
         <form id="letter-editor-form" class="letter-editor-form" novalidate>
@@ -183,14 +182,12 @@
 
             <div id="letter-upload-zone" class="letter-upload-zone">
               <div id="letter-upload-empty" class="letter-upload-empty">
-                <span class="file-area-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-upload" data-lucide="upload"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg></span>
-                <div class="letter-upload-copy">
-                  <strong>PDF da carta completa (opcional)</strong>
-                  <span>Arraste o arquivo ou selecione do computador · PDF · máx. 15 MB</span>
-                </div>
-                <label class="file-picker letter-file-picker">
-                  <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-upload" aria-hidden="true" data-lucide="upload"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>
-                  <span>Selecionar PDF</span>
+                <span class="letter-upload-ico" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-cloud-upload" data-lucide="cloud-upload"><path d="M12 13v8"/><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="m8 17 4-4 4 4"/></svg></span>
+                <strong>PDF da carta completa (opcional)</strong>
+                <p>Arraste o arquivo ou selecione do computador</p>
+                <small>PDF · máx. 15 MB</small>
+                <label class="letter-file-picker">
+                  <span>Selecionar arquivo</span>
                   <input id="letter-pdf-input" type="file" accept=".pdf,application/pdf">
                 </label>
               </div>
@@ -255,13 +252,13 @@
           <section class="letter-panel" aria-labelledby="editor-basics-heading">
             <h2 id="editor-basics-heading" class="sr-only">Identificação e resumo</h2>
             <div class="letter-meta-grid">
-              <div class="rec-field-wrap">
-                <label for="letter-competence">Competência <span class="req-mark" aria-hidden="true">*</span></label>
+              <div class="letter-field-wrap">
+                <label class="letter-field-label" for="letter-competence">Competência</label>
                 <input id="letter-competence" name="competence" type="month" placeholder="AAAA-MM" required>
                 <span id="letter-competence-error" class="field-error" hidden></span>
               </div>
-              <div class="rec-field-wrap">
-                <label for="letter-title">Título da carta <span class="req-mark" aria-hidden="true">*</span></label>
+              <div class="letter-field-wrap">
+                <label class="letter-field-label" for="letter-title">Título da carta</label>
                 <input id="letter-title" name="title" type="text" maxlength="240" placeholder="Ex.: Juros em desaceleração no exterior e cautela fiscal no Brasil" required>
                 <span id="letter-title-error" class="field-error" hidden></span>
               </div>
@@ -345,7 +342,7 @@
                 <span class="letter-sec-dot dot-strategy" aria-hidden="true"></span>
                 <h2 id="label-portfolio_strategy">Impacto e estratégia da carteira</h2>
               </div>
-              <span class="rich-editor-hint">Texto rico</span>
+              <span class="rich-editor-hint">Opcional</span>
             </div>
             <div class="rich-editor-field" data-field="portfolio_strategy" data-densidade="padrao" data-estado="padrao">
               <div class="rich-editor">

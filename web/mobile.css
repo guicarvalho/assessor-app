@@ -2765,6 +2765,16 @@ main[data-page="income"] section:has(> #income-pagination) {
     padding: var(--space-4);
   }
 
+  .letter-editor-heading {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-3);
+  }
+
+  .letter-editor-head-actions {
+    display: none;
+  }
+
   .letter-meta-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -2773,13 +2783,15 @@ main[data-page="income"] section:has(> #income-pagination) {
     padding: var(--space-4);
   }
 
-  .letter-upload-empty,
+  .letter-upload-zone {
+    padding: var(--space-5) var(--space-4);
+  }
+
   .letter-upload-attached {
     flex-direction: column;
     align-items: stretch;
   }
 
-  .letter-file-picker,
   .letter-attached-actions,
   .letter-attached-actions > * {
     width: 100%;
@@ -2790,11 +2802,21 @@ main[data-page="income"] section:has(> #income-pagination) {
     align-items: stretch;
   }
 
-  .letter-editor-actions-left,
-  .letter-editor-actions-right {
+  .letter-editor-actions-left {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-2);
+  }
+
+  .letter-editor-actions-right {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+
+  .letter-editor-actions-right #editor-publish-btn {
+    grid-column: 1 / -1;
+    order: -1;
   }
 
   .letter-editor-actions button {

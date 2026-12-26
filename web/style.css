@@ -3189,14 +3189,31 @@ main[data-page="letters"] .primary-action svg {
 }
 
 /* Editor do Gestor (Doop eU2xBuhTpY) */
+.letter-editor-view {
+  width: 100%;
+  min-width: 0;
+}
+.letter-editor-back {
+  margin-bottom: var(--space-3);
+}
 .letter-editor-heading {
-  margin-bottom: var(--space-4);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-5);
 }
 .letter-editor-title-row {
   display: flex;
   align-items: center;
   gap: var(--space-3);
   flex-wrap: wrap;
+}
+.letter-editor-head-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
 }
 .letter-editor-form {
   display: grid;
@@ -3206,69 +3223,116 @@ main[data-page="letters"] .primary-action svg {
   background: var(--paper);
   border: 1px solid var(--line);
   border-radius: var(--round);
-  padding: var(--space-5);
+  padding: var(--space-6);
   margin: 0;
   box-shadow: none;
 }
 .letter-panel > h2 {
-  margin: 0 0 var(--space-4);
-  font: 800 var(--text-md)/var(--leading-snug) var(--title);
+  margin: 0 0 14px;
+  font: 800 17px/var(--leading-snug) var(--title);
+  color: var(--ink);
+}
+.letter-panel .letter-sec-header {
+  margin-bottom: var(--space-2);
+}
+.letter-panel .letter-sec-header h2 {
+  margin: 0;
+  font: 800 17px/var(--leading-snug) var(--title);
   color: var(--ink);
 }
 .letter-meta-grid {
   display: grid;
-  grid-template-columns: minmax(190px, 1fr) minmax(0, 2fr);
+  grid-template-columns: minmax(200px, 1fr) minmax(0, 2fr);
   gap: var(--space-4);
   margin-bottom: var(--space-4);
+}
+.letter-field-wrap {
+  min-width: 0;
+  display: grid;
+  gap: var(--space-2);
+  align-content: start;
+}
+.letter-field-label {
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--ink);
+  line-height: var(--leading-snug);
 }
 .letter-meta-grid input {
   width: 100%;
   min-height: var(--touch-min);
-  margin-top: var(--space-2);
+  margin: 0;
   padding: 10px 14px;
   border: 1px solid var(--line);
   border-radius: var(--radius-field);
   background: var(--paper);
   color: var(--ink);
   font: 400 var(--base)/1.4 var(--body);
+  box-sizing: border-box;
+}
+.letter-meta-grid input:focus-visible {
+  outline: none;
+  border-color: var(--focus-ring);
+  box-shadow: inset 0 0 0 1px var(--focus-ring);
 }
 .letter-meta-grid input[aria-invalid="true"] {
   border-color: var(--color-danger);
 }
 
-/* Zona de Upload de PDF */
+/* Zona de Upload de PDF (Doop c3a81fm0jq) */
 .letter-upload-zone {
   border: 1px dashed var(--muted);
-  border-radius: var(--radius-field);
+  border-radius: var(--round);
   background: var(--bg);
-  padding: var(--space-4);
+  padding: var(--space-6) var(--space-5);
   transition: border-color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
+}
+.letter-upload-zone:hover {
+  border-color: var(--focus-ring);
+  background: var(--paper);
 }
 .letter-upload-zone.is-dragover {
   border-color: var(--focus-ring);
   background: color-mix(in srgb, var(--lime) 10%, var(--paper));
 }
 .letter-upload-empty {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  flex-wrap: wrap;
-}
-.letter-upload-copy {
   display: grid;
-  gap: 2px;
-  flex: 1;
-  min-width: 200px;
+  justify-items: center;
+  text-align: center;
+  gap: var(--space-2);
 }
-.letter-upload-copy strong {
-  font-size: var(--base);
-  font-weight: 700;
+.letter-upload-empty[hidden] {
+  display: none;
+}
+.letter-upload-ico {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-field);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   color: var(--ink);
 }
-.letter-upload-copy span {
+.letter-upload-ico svg {
+  width: 22px;
+  height: 22px;
+}
+.letter-upload-empty strong {
+  font: 800 var(--base)/1.3 var(--title);
+  color: var(--ink);
+  margin-top: var(--space-1);
+}
+.letter-upload-empty p {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+.letter-upload-empty small {
   font-size: var(--text-xs);
   color: var(--muted);
+  font-weight: 700;
 }
 .letter-file-picker,
 .letter-replace-btn {
@@ -3286,6 +3350,9 @@ main[data-page="letters"] .primary-action svg {
   color: var(--ink);
   font: 700 14px/1.2 var(--body);
   cursor: pointer;
+}
+.letter-file-picker {
+  margin-top: var(--space-2);
 }
 .letter-file-picker:hover,
 .letter-replace-btn:hover {
