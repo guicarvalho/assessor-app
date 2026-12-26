@@ -2989,6 +2989,8 @@ main[data-page="letters"] .primary-action svg {
 .letter-back-link svg {
   width: 18px;
   height: 18px;
+  margin-right: 0;
+  flex-shrink: 0;
 }
 .letter-topbar-actions {
   display: flex;
@@ -3018,9 +3020,14 @@ main[data-page="letters"] .primary-action svg {
   background: var(--bg);
   transform: none;
 }
-.letter-action-btn svg {
+.letter-action-btn svg,
+.ai-extract-btn svg,
+.rich-tool svg,
+#new-letter-btn svg {
   width: 18px;
   height: 18px;
+  margin-right: 0;
+  flex-shrink: 0;
 }
 .danger-ghost {
   background: transparent;
@@ -3040,13 +3047,13 @@ main[data-page="letters"] .primary-action svg {
   align-items: start;
 }
 .letter-read-layout[data-has-pdf="true"] {
-  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-columns: minmax(0, 1.7fr) minmax(260px, 1fr);
 }
 .letter-article {
   background: var(--paper);
   border: 1px solid var(--line);
   border-radius: var(--round);
-  padding: var(--space-6);
+  padding: var(--space-5);
   color: var(--ink);
 }
 .letter-article h1 {
@@ -3064,32 +3071,52 @@ main[data-page="letters"] .primary-action svg {
   font-size: var(--text-sm);
   color: var(--muted);
 }
+.letter-meta-author {
+  flex-basis: 100%;
+  font-size: var(--text-sm);
+  color: var(--muted);
+  line-height: 1.4;
+}
 .letter-summary-box {
   background: var(--bg);
   border: 1px solid var(--line);
   border-radius: var(--radius-field);
   padding: var(--space-4) 18px;
-  margin: var(--space-5) 0 var(--space-5);
+  margin: 20px 0 var(--space-5);
 }
 .letter-summary-heading {
-  margin: 0 0 var(--space-2);
+  margin: 0 0 6px;
   font: 700 var(--text-xs)/1.3 var(--body);
   color: var(--muted);
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
+.letter-summary-box .rich-content,
+.letter-summary-box .rich-content p {
+  font-size: 14px;
+  line-height: 1.6;
+  max-width: none;
+}
 .letter-sections {
   display: grid;
 }
-.letter-section {
-  padding: var(--space-5) 0;
+#letter-article .letter-section,
+.letter-preview-body .letter-section {
+  background: transparent;
+  border: 0;
   border-top: 1px solid var(--line);
+  border-radius: 0;
+  box-shadow: none;
+  margin: 0;
+  padding: 20px 0;
 }
-.letter-section:first-child {
+#letter-article .letter-section:first-child,
+.letter-preview-body .letter-section:first-child {
   border-top: 0;
   padding-top: var(--space-1);
 }
-.letter-section:last-child {
+#letter-article .letter-section:last-child,
+.letter-preview-body .letter-section:last-child {
   padding-bottom: 0;
 }
 .letter-sec-header {
@@ -3097,7 +3124,7 @@ main[data-page="letters"] .primary-action svg {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  margin-bottom: var(--space-3);
+  margin-bottom: 10px;
 }
 .letter-sec-title {
   display: inline-flex;
@@ -3132,7 +3159,7 @@ main[data-page="letters"] .primary-action svg {
   color: var(--ink);
 }
 .letter-pdf-meta {
-  margin: 0 0 var(--space-4);
+  margin: 0 0 var(--space-3);
   font-size: var(--text-sm);
   color: var(--muted);
   word-break: break-word;
@@ -3144,14 +3171,14 @@ main[data-page="letters"] .primary-action svg {
 
 /* Conteúdo de texto rico (Leitura, Editor e Pré-visualização) */
 .rich-content {
-  font: 400 var(--base)/1.65 var(--body);
+  font: 400 var(--base)/1.68 var(--body);
   color: var(--ink);
   max-width: var(--container-reading);
 }
 .rich-content p {
   margin: 0 0 var(--space-3);
   color: var(--ink);
-  line-height: 1.65;
+  line-height: 1.68;
 }
 .rich-content p:last-child {
   margin-bottom: 0;

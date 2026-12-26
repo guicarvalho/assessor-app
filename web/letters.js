@@ -600,7 +600,7 @@
     if (letter.published_at) authorParts.push(`Publicada em ${formatDateShort(letter.published_at)}`);
     else if (letter.status === 'draft') authorParts.push('Ainda não publicada');
     if (authorParts.length) {
-      targetMeta.append(makeEl('span', '', authorParts.join(' · ')));
+      targetMeta.append(makeEl('span', 'letter-meta-author', authorParts.join(' · ')));
     }
 
     targetTitle.textContent = letter.title || 'Sem título';

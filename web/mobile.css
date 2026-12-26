@@ -2758,7 +2758,33 @@ main[data-page="income"] section:has(> #income-pagination) {
   }
 
   .letter-article h1 {
-    font-size: var(--text-xl);
+    font-size: 22px;
+    line-height: 1.22;
+  }
+
+  .letter-summary-box {
+    padding: var(--space-3) 14px;
+    margin: 14px 0;
+  }
+
+  .letter-summary-box .rich-content,
+  .letter-summary-box .rich-content p {
+    font-size: var(--text-sm);
+    line-height: 1.55;
+  }
+
+  #letter-article .letter-section,
+  .letter-preview-body .letter-section {
+    padding: 14px 0;
+  }
+
+  #letter-article .letter-section:first-child,
+  .letter-preview-body .letter-section:first-child {
+    padding-top: 2px;
+  }
+
+  .letter-sec-title h2 {
+    font-size: 16px;
   }
 
   .letter-side-panel {
