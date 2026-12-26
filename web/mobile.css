@@ -195,6 +195,7 @@ main[data-page="income"] section:has(> #income-pagination) {
   .app-shell .main-content[data-page="recommendations"],
   .app-shell .main-content[data-page="movements"],
   .app-shell .main-content[data-page="income"],
+  .app-shell .main-content[data-page="letters"],
   .app-shell .main-content[data-page="users"] {
     width: 100%;
     margin: 0;
@@ -207,7 +208,7 @@ main[data-page="income"] section:has(> #income-pagination) {
   .app-shell :is([data-page="overview"], #portfolio-view) .heading,
   .app-shell .main-content #portfolio-view .heading,
   .app-shell .main-content #movements-view .heading,
-  .app-shell .main-content:is([data-page="users"], [data-page="recommendations"], [data-page="income"]) .heading,
+  .app-shell .main-content:is([data-page="users"], [data-page="recommendations"], [data-page="income"], [data-page="letters"]) .heading,
   .app-shell .main-content:has(.editor:not([hidden])) > .heading {
     display: flex;
     flex-direction: column;
@@ -226,6 +227,7 @@ main[data-page="income"] section:has(> #income-pagination) {
   .app-shell #movements-view .heading h1,
   .app-shell [data-page="recommendations"] .heading h1,
   .app-shell [data-page="income"] .heading h1,
+  .app-shell [data-page="letters"] .heading h1,
   .app-shell [data-page="users"] .heading h1 {
     font-family: var(--title);
     font-size: var(--text-xl);
@@ -2602,6 +2604,7 @@ main[data-page="income"] section:has(> #income-pagination) {
   .app-shell .main-content[data-page="recommendations"],
   .app-shell .main-content[data-page="movements"],
   .app-shell .main-content[data-page="income"],
+  .app-shell .main-content[data-page="letters"],
   .app-shell .main-content[data-page="users"] {
     padding-inline: var(--space-3);
   }
@@ -2686,12 +2689,149 @@ main[data-page="income"] section:has(> #income-pagination) {
 }
 
 /* ==========================================================================
-   13. Movimento reduzido
+   13. Cartas mensais & Banner Visão Geral — Mobile (<= 900px)
+   ========================================================================== */
+@media (max-width: 900px) {
+  .overview-letter-banner {
+    padding: var(--space-3) var(--space-4);
+    margin: 0;
+  }
+
+  .overview-letter-cta span {
+    display: none;
+  }
+
+  main[data-page="letters"] .letters-head-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+
+  main[data-page="letters"] .letters-year-picker,
+  main[data-page="letters"] .letters-year-picker select,
+  main[data-page="letters"] #new-letter-btn {
+    width: 100%;
+  }
+
+  .letters-kpis,
+  .letters-kpis[data-cols="2"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+
+  .letter-kpi {
+    padding: var(--space-4);
+  }
+
+  .letter-kpi-val {
+    font-size: var(--text-xl);
+  }
+
+  .letters-history-panel .section-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-3);
+  }
+
+  .letters-history-panel .status-picker {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .letters-history-panel .status-picker select {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .letter-card {
+    padding: var(--space-4);
+  }
+
+  .letter-read-layout,
+  .letter-read-layout[data-has-pdf="true"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .letter-article {
+    padding: var(--space-4);
+  }
+
+  .letter-article h1 {
+    font-size: var(--text-xl);
+  }
+
+  .letter-side-panel {
+    padding: var(--space-4);
+  }
+
+  .letter-meta-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .letter-panel {
+    padding: var(--space-4);
+  }
+
+  .letter-upload-empty,
+  .letter-upload-attached {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .letter-file-picker,
+  .letter-attached-actions,
+  .letter-attached-actions > * {
+    width: 100%;
+  }
+
+  .letter-editor-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  .letter-editor-actions-left,
+  .letter-editor-actions-right {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+
+  .letter-editor-actions button {
+    width: 100%;
+  }
+
+  .letter-preview-dialog {
+    width: calc(100vw - 24px);
+    max-height: 90dvh;
+  }
+
+  .letter-preview-head,
+  .letter-preview-body,
+  .letter-preview-foot {
+    padding: var(--space-4);
+  }
+}
+
+@media (max-width: 480px) {
+  .letters-kpis,
+  .letters-kpis[data-cols="2"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ==========================================================================
+   14. Movimento reduzido
    ========================================================================== */
 @media (max-width: 900px) and (prefers-reduced-motion: reduce) {
   .app-shell .sidebar .nav-list .nav-item,
   .password-field .password-toggle,
-  .accordion-chevron {
+  .accordion-chevron,
+  .letter-card,
+  .rich-editor,
+  .rich-tool,
+  .ai-extract-btn,
+  .overview-letter-banner {
     transition: none !important;
   }
 }
