@@ -1,7 +1,7 @@
 # Guia de Uso de Tokens — Assessor (Design System v1.0)
 
 Camada semântica completa do **Design System v1.0** do **Assessor**, sincronizada 1:1 com:
-- Canvas Doop: [01 · Protótipo Web](https://doop.design/c/4_fDuDQqDQ?page=4_fDuDQqDQ:page1), [02 · Protótipo Mobile](https://doop.design/c/4_fDuDQqDQ?page=Pmc7AWXHqq), [03 · Sistema de design](https://doop.design/c/4_fDuDQqDQ?page=quGO7ODLn-) e [04 · Componentes](https://doop.design/c/4_fDuDQqDQ?page=page-my1i6sgu) (79 tokens tipados + tema `dark` + 47 componentes)
+- Canvas Doop: [01 · Protótipo Web](https://doop.design/c/4_fDuDQqDQ?page=4_fDuDQqDQ:page1), [02 · Protótipo Mobile](https://doop.design/c/4_fDuDQqDQ?page=Pmc7AWXHqq), [03 · Sistema de design](https://doop.design/c/4_fDuDQqDQ?page=quGO7ODLn-) e [04 · Componentes](https://doop.design/c/4_fDuDQqDQ?page=page-my1i6sgu) (79 tokens tipados + tema `dark` + 49 componentes)
 - Contrato normativo: [DESIGN.md](../DESIGN.md) e [web/tokens.css](../web/tokens.css)
 
 ---
@@ -61,11 +61,11 @@ Prefira sempre os tokens `--class-*` (em vez dos primitivos `--ds0..ds13`) em no
 
 ---
 
-## 5. Catálogo de Componentes (47 componentes no Doop `04 · Componentes`)
+## 5. Catálogo de Componentes (49 componentes no Doop `04 · Componentes`)
 
-- **Primitivos Base (10 novos v1.0 + 3 adaptados)**: `Botão`, `Campo de texto`, `Campo de senha`, `Seletor`, `Caixa de seleção`, `Botão de opção`, `Pílula de status`, `Tag de classe`, `Chip de filtro`, `Interruptor`, `Abas segmentadas`, `Alerta inline`, `Notificação toast`.
+- **Primitivos Base (16)**: `Botão`, `Campo de texto`, `Campo de senha`, `Área de texto`, `Editor de texto rico`, `Seletor`, `Caixa de seleção`, `Botão de opção`, `Pílula de status`, `Tag de classe`, `Chip de filtro`, `Chip de série`, `Interruptor`, `Abas segmentadas`, `Alerta inline`, `Notificação toast`.
 - **Navegação e Casca (6)**: `Marca Assessor`, `Menu lateral` (com submenus indentados), `Item do menu`, `Barra superior móvel`, `Navegação móvel`, `Item do menu Mais`.
-- **Controles e Fluxos (5)**: `Cabeçalho da Visão geral`, `Competência`, `Atualizar`, `Paginação`, `Modal de confirmação`, `Zona de upload`.
+- **Controles e Fluxos (7)**: `Cabeçalho da Visão geral`, `Competência`, `Atualizar`, `Paginação`, `Modal de confirmação`, `Zona de upload`, `Extração com IA`.
 - **Domínio Financeiro e Evoluções #1–#7 (13)**: `Resumo patrimonial`, `Card de KPI`, `Evolução patrimonial`, `Alocação por classe`, `Distribuição por instituição`, `Posições da carteira`, `Linha de posição`, `Item de recomendação`, `Card de carta mensal`, `Barra de meta e desvio`, `Linha de vencimento`, `Card de resumo fiscal`, `Tabela financeira`.
 - **Estados do Sistema e Privacidade (7)**: `Aviso de conversão`, `Carregamento`, `Carteira vazia`, `Falha na consulta`, `Histórico insuficiente`, `Privacidade ativa`, `Posições ocultas`.
 

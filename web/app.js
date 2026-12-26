@@ -331,6 +331,47 @@ let portfolioRequest = 0;
 let lastBalance = null;
 let datesFailed = false;
 
+const OVERVIEW_MONTHS = [
+  'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+  'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
+];
+
+function formatOverviewCompetence(comp) {
+  const m = /^(\d{4})-(\d{2})$/.exec(String(comp || '').trim());
+  if (!m) return String(comp || '');
+  return `${OVERVIEW_MONTHS[Number(m[2]) - 1] || m[2]} ${m[1]}`;
+}
+
+async function loadOverviewLetterBanner(dateBase, requestId) {
+  const banner = el('overview-letter-banner');
+  if (!banner) return;
+  const comp = String(dateBase || '').slice(0, 7);
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(comp)) {
+    banner.hidden = true;
+    return;
+  }
+  try {
+    const res = await request('/api/letters/by-competence/' + encodeURIComponent(comp));
+    if (requestId !== portfolioRequest) return;
+    const letter = res?.letter;
+    if (!letter || !letter.id) {
+      banner.hidden = true;
+      return;
+    }
+    const isUnread = !letter.owner_read_at;
+    banner.href = `/letters?id=${encodeURIComponent(letter.id)}`;
+    banner.dataset.unread = String(isUnread);
+    const labelEl = el('overview-letter-label');
+    if (labelEl) labelEl.textContent = `Ler carta de ${formatOverviewCompetence(letter.competence || comp)}`;
+    const badgeEl = el('overview-letter-badge');
+    if (badgeEl) badgeEl.hidden = !isUnread;
+    banner.hidden = false;
+    icons();
+  } catch {
+    if (requestId === portfolioRequest) banner.hidden = true;
+  }
+}
+
 function showPortfolioFailure() {
   const date = el('date');
   const month = date.selectedOptions[0]?.textContent || 'competência selecionada';
@@ -384,11 +425,13 @@ async function portfolio(refreshDates = false, forceRefresh = false) {
       el('summary').innerHTML = !date && el('show-amounts') && currentUser?.role === 'owner'
         ? '<p>Importe suas posições na Carteira.</p><a class="secondary empty-cta" href="/positions"><span>Ver carteira</span><i data-lucide="arrow-up-right" aria-hidden="true"></i></a>'
         : '<p>Não há posições registradas nesta data.</p>';
+      loadOverviewLetterBanner(date, requestId);
       icons();
       return;
     }
     lastPortfolioView = r;
     renderPortfolioView(r);
+    loadOverviewLetterBanner(r.data_base || date || el('date')?.options[0]?.dataset?.latest, requestId);
   } catch {
     if (requestId !== portfolioRequest) return;
     window.clearTimeout(loadingTimer);

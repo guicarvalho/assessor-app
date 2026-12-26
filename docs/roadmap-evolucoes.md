@@ -30,7 +30,7 @@ Funcionalidade para que o **gestor** (`manager`) publique e envie uma **carta me
   - Competência de referência (`YYYY-MM`, vinculada ao seletor de competência do app).
   - Título / resumo executivo.
   - Seções estruturadas: **Cenário global**, **Cenário nacional**, **Impacto e estratégia da carteira** (e destaques do mês / próximos passos).
-  - Suporte a texto formatado (Markdown simples) e, opcionalmente, anexo em PDF da carta completa.
+  - Suporte a edição em **texto rico** (negrito, itálico, subtítulos, listas com marcadores/numeradas, citações e links), **extração assistida por IA a partir do PDF** (preenchendo título, resumo e seções com revisão obrigatória antes de publicar) e anexo em PDF da carta completa.
 - **Envio e distribuição**:
   - Publicação no portal com notificação/indicação visual de *"Nova carta disponível"* para o proprietário (`owner`).
   - Possibilidade de envio opcional por e-mail (resumo + link para a carta completa ou PDF anexado).
@@ -46,6 +46,7 @@ Funcionalidade para que o **gestor** (`manager`) publique e envie uma **carta me
   - Lista de cartas: [Desktop](https://doop.design/c/4_fDuDQqDQ?frame=QJPvmJaJAR) · [Celular](https://doop.design/c/4_fDuDQqDQ?frame=PjbZQlJxDR)
   - Leitura da carta: [Desktop](https://doop.design/c/4_fDuDQqDQ?frame=yCwlJkSrLo) · [Celular](https://doop.design/c/4_fDuDQqDQ?frame=xepjhwdyUR)
   - Editor do gestor: [Desktop](https://doop.design/c/4_fDuDQqDQ?frame=eU2xBuhTpY) · [Celular](https://doop.design/c/4_fDuDQqDQ?frame=39X86-d_CS)
+  - Editor do gestor (extraindo do PDF com IA): [Desktop](https://doop.design/c/4_fDuDQqDQ?frame=Qj48-nP2TZ) · [Celular](https://doop.design/c/4_fDuDQqDQ?frame=N0RGgggsGp)
 
 ---
 

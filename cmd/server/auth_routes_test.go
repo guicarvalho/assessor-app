@@ -12,6 +12,7 @@ import (
 
 	"assessor/internal/auth"
 	"assessor/internal/exchange"
+	"assessor/internal/letters"
 	"assessor/internal/movements"
 	"assessor/internal/portfolio"
 	"assessor/internal/recommendations"
@@ -98,6 +99,53 @@ func (s *stubMovementsStore) List(context.Context, movements.ListFilter) (moveme
 	}, nil
 }
 
+type stubLettersStore struct{}
+
+func (s *stubLettersStore) List(context.Context, letters.ListFilter) (letters.ListResult, error) {
+	return letters.ListResult{
+		Letters:        []letters.LetterSummary{},
+		AvailableYears: []int{},
+	}, nil
+}
+func (s *stubLettersStore) GetByID(_ context.Context, id string, _ bool) (letters.LetterDetail, error) {
+	return letters.LetterDetail{
+		LetterSummary: letters.LetterSummary{ID: id, Competence: "2026-12", Title: "Carta", Status: letters.StatusPublished, AuthorName: "Gestor"},
+	}, nil
+}
+func (s *stubLettersStore) GetByCompetence(_ context.Context, comp string) (*letters.CompetenceLetter, error) {
+	return &letters.CompetenceLetter{ID: "l-1", Competence: comp, Title: "Carta"}, nil
+}
+func (s *stubLettersStore) MarkOwnerRead(_ context.Context, id string) (letters.LetterDetail, error) {
+	now := time.Now().UTC()
+	return letters.LetterDetail{
+		LetterSummary: letters.LetterSummary{ID: id, Competence: "2026-12", Title: "Carta", Status: letters.StatusPublished, AuthorName: "Gestor", OwnerReadAt: &now},
+	}, nil
+}
+func (s *stubLettersStore) Create(_ context.Context, in letters.SaveInput, _, authorName string) (letters.LetterDetail, error) {
+	return letters.LetterDetail{
+		LetterSummary: letters.LetterSummary{ID: "l-new", Competence: in.Competence, Title: in.Title, Status: letters.StatusDraft, AuthorName: authorName},
+	}, nil
+}
+func (s *stubLettersStore) Update(_ context.Context, id string, in letters.SaveInput) (letters.LetterDetail, error) {
+	return letters.LetterDetail{
+		LetterSummary: letters.LetterSummary{ID: id, Competence: in.Competence, Title: in.Title, Status: in.Status, AuthorName: "Gestor"},
+	}, nil
+}
+func (s *stubLettersStore) Delete(context.Context, string) error { return nil }
+func (s *stubLettersStore) PutPDF(_ context.Context, _, filename string, data []byte) (letters.LetterPDF, error) {
+	return letters.LetterPDF{Filename: filename, SizeBytes: len(data), UploadedAt: time.Now().UTC()}, nil
+}
+func (s *stubLettersStore) GetPDF(context.Context, string, bool) (letters.LetterPDFData, error) {
+	return letters.LetterPDFData{Filename: "carta.pdf", ContentType: letters.PDFContentType, SizeBytes: 8, Data: []byte("%PDF-1.4")}, nil
+}
+func (s *stubLettersStore) DeletePDF(context.Context, string) error { return nil }
+
+type stubLettersExtractor struct{}
+
+func (s *stubLettersExtractor) Extract(context.Context, string, []byte) (letters.ExtractedLetter, error) {
+	return letters.ExtractedLetter{Title: "Extraída", ExecutiveSummary: "<p>Resumo</p>"}, nil
+}
+
 func makeStubWebDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -108,11 +156,13 @@ func makeStubWebDir(t *testing.T) string {
 		"income.html":                  "<html>income</html>",
 		"income.js":                    "console.log(1)",
 		"movements.html":               "<html>movements</html>",
+		"letters.html":                 "<html>letters</html>",
 		"login.html":                   "<html>login</html>",
 		"users.html":                   "<html>users</html>",
 		"app.js":                       "console.log('app')",
 		"recommendations.js":           "console.log('recommendations')",
 		"movements.js":                 "console.log('movements')",
+		"letters.js":                   "console.log('letters')",
 		"login.js":                     "console.log('login')",
 		"password-toggle.js":           "console.log('toggle')",
 		"users.js":                     "console.log('users')",
@@ -149,8 +199,10 @@ func TestAccessMatrix(t *testing.T) {
 	imp := &imports{pending: map[string]preview{}}
 	recStore := &stubRecommendationsStore{}
 	movStore := &stubMovementsStore{}
+	lettersStore := &stubLettersStore{}
+	lettersExtractor := &stubLettersExtractor{}
 	portfolioCache := portfolio.NewCachedService(nil, exchange.NewCachedClient(exchange.Client{}, exchange.DefaultCacheTTL, nil), exchange.DefaultCacheTTL, nil)
-	handler := newMux(nil, store, recStore, movStore, portfolioCache, imp, makeStubWebDir(t))
+	handler := newMux(nil, store, recStore, movStore, lettersStore, lettersExtractor, portfolioCache, imp, makeStubWebDir(t))
 
 	doReq := func(method, target, token, body string) *httptest.ResponseRecorder {
 		var rBody *strings.Reader
@@ -259,10 +311,33 @@ func TestAccessMatrix(t *testing.T) {
 				t.Fatalf("cross-origin %s %s = %d, want 403", tc.method, tc.path, w.Code)
 			}
 		}
+		letterMutations := []struct{ method, path, body string }{
+			{http.MethodPost, "/api/letters", `{"competence":"2026-12","title":"Carta","status":"draft"}`},
+			{http.MethodPut, "/api/letters/l-1", `{"competence":"2026-12","title":"Carta","status":"draft"}`},
+			{http.MethodDelete, "/api/letters/l-1", ""},
+			{http.MethodPut, "/api/letters/l-1/pdf", ""},
+			{http.MethodDelete, "/api/letters/l-1/pdf", ""},
+			{http.MethodPost, "/api/letters/extract-pdf", ""},
+			{http.MethodPost, "/api/letters/l-1/extract-pdf", ""},
+		}
+		for _, tc := range letterMutations {
+			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+			req.Host = "assessor.local"
+			if tc.body != "" {
+				req.Header.Set("Content-Type", "application/json")
+			}
+			req.Header.Set("Origin", "https://evil.example")
+			req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: "manager-tok"})
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, req)
+			if w.Code != http.StatusForbidden {
+				t.Fatalf("cross-origin %s %s = %d, want 403", tc.method, tc.path, w.Code)
+			}
+		}
 	})
 
 	t.Run("unauthenticated protected routes redirect or return 401", func(t *testing.T) {
-		redirects := []string{"/", "/index.html", "/positions", "/positions.html", "/recommendations", "/recommendations.html", "/movements", "/movements.html", "/income", "/income.html", "/users", "/users.html", "/carteira.csv"}
+		redirects := []string{"/", "/index.html", "/positions", "/positions.html", "/recommendations", "/recommendations.html", "/movements", "/movements.html", "/income", "/income.html", "/letters", "/letters.html", "/users", "/users.html", "/carteira.csv"}
 		for _, path := range redirects {
 			w := doReq(http.MethodGet, path, "", "")
 			if w.Code != http.StatusFound || w.Header().Get("Location") != "/login" {
@@ -277,6 +352,7 @@ func TestAccessMatrix(t *testing.T) {
 			{http.MethodGet, "/recommendations.js"},
 			{http.MethodGet, "/movements.js"},
 			{http.MethodGet, "/income.js"},
+			{http.MethodGet, "/letters.js"},
 			{http.MethodGet, "/users.js"},
 			{http.MethodGet, "/api/auth/me"},
 			{http.MethodGet, "/api/portfolio"},
@@ -298,6 +374,17 @@ func TestAccessMatrix(t *testing.T) {
 			{http.MethodPatch, "/api/users/1"},
 			{http.MethodPost, "/api/users/1/password"},
 			{http.MethodDelete, "/api/users/1"},
+			{http.MethodGet, "/api/letters"},
+			{http.MethodGet, "/api/letters/by-competence/2026-12"},
+			{http.MethodGet, "/api/letters/l-1"},
+			{http.MethodGet, "/api/letters/l-1/pdf"},
+			{http.MethodPost, "/api/letters"},
+			{http.MethodPut, "/api/letters/l-1"},
+			{http.MethodDelete, "/api/letters/l-1"},
+			{http.MethodPut, "/api/letters/l-1/pdf"},
+			{http.MethodDelete, "/api/letters/l-1/pdf"},
+			{http.MethodPost, "/api/letters/extract-pdf"},
+			{http.MethodPost, "/api/letters/l-1/extract-pdf"},
 		}
 		for _, tc := range unauthorized {
 			w := doReq(tc.method, tc.path, "", "")
@@ -311,7 +398,7 @@ func TestAccessMatrix(t *testing.T) {
 	})
 
 	t.Run("manager allowed on read and recommendations routes and denied 403 on owner routes", func(t *testing.T) {
-		allowed := []string{"/", "/index.html", "/positions", "/positions.html", "/recommendations", "/recommendations.html", "/movements", "/movements.html", "/income", "/income.html", "/app.js", "/recommendations.js", "/movements.js", "/income.js", "/api/auth/me", "/api/recommendations", "/api/movements"}
+		allowed := []string{"/", "/index.html", "/positions", "/positions.html", "/recommendations", "/recommendations.html", "/movements", "/movements.html", "/income", "/income.html", "/letters", "/letters.html", "/app.js", "/recommendations.js", "/movements.js", "/income.js", "/letters.js", "/api/auth/me", "/api/recommendations", "/api/movements", "/api/letters", "/api/letters/by-competence/2026-12", "/api/letters/l-1", "/api/letters/l-1/pdf"}
 		for _, path := range allowed {
 			w := doReq(http.MethodGet, path, "manager-tok", "")
 			if w.Code != http.StatusOK {
@@ -332,6 +419,26 @@ func TestAccessMatrix(t *testing.T) {
 		wDel := doReq(http.MethodDelete, "/api/recommendations/rec-1", "manager-tok", "")
 		if wDel.Code != http.StatusNoContent || wDel.Header().Get("Cache-Control") != "no-store" {
 			t.Fatalf("DELETE /api/recommendations/rec-1 as manager = %d cc=%q, want 204 no-store", wDel.Code, wDel.Header().Get("Cache-Control"))
+		}
+		wLetterCreate := doReq(http.MethodPost, "/api/letters", "manager-tok", `{"competence":"2026-12","title":"Carta","status":"draft"}`)
+		if wLetterCreate.Code != http.StatusCreated || wLetterCreate.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("POST /api/letters as manager = %d cc=%q, want 201 no-store", wLetterCreate.Code, wLetterCreate.Header().Get("Cache-Control"))
+		}
+		wLetterPut := doReq(http.MethodPut, "/api/letters/l-1", "manager-tok", `{"competence":"2026-12","title":"Carta","status":"draft"}`)
+		if wLetterPut.Code != http.StatusOK || wLetterPut.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("PUT /api/letters/l-1 as manager = %d cc=%q, want 200 no-store", wLetterPut.Code, wLetterPut.Header().Get("Cache-Control"))
+		}
+		wLetterDel := doReq(http.MethodDelete, "/api/letters/l-1", "manager-tok", "")
+		if wLetterDel.Code != http.StatusNoContent || wLetterDel.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("DELETE /api/letters/l-1 as manager = %d cc=%q, want 204 no-store", wLetterDel.Code, wLetterDel.Header().Get("Cache-Control"))
+		}
+		wLetterDelPDF := doReq(http.MethodDelete, "/api/letters/l-1/pdf", "manager-tok", "")
+		if wLetterDelPDF.Code != http.StatusNoContent || wLetterDelPDF.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("DELETE /api/letters/l-1/pdf as manager = %d cc=%q, want 204 no-store", wLetterDelPDF.Code, wLetterDelPDF.Header().Get("Cache-Control"))
+		}
+		wLetterExtractByID := doReq(http.MethodPost, "/api/letters/l-1/extract-pdf", "manager-tok", "")
+		if wLetterExtractByID.Code != http.StatusOK || wLetterExtractByID.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("POST /api/letters/l-1/extract-pdf as manager = %d cc=%q, want 200 no-store", wLetterExtractByID.Code, wLetterExtractByID.Header().Get("Cache-Control"))
 		}
 		forbidden := []struct{ method, path string }{
 			{http.MethodGet, "/carteira.csv"},
@@ -359,7 +466,7 @@ func TestAccessMatrix(t *testing.T) {
 	})
 
 	t.Run("owner allowed on owner and recommendations routes", func(t *testing.T) {
-		allowed := []string{"/", "/index.html", "/positions", "/positions.html", "/recommendations", "/recommendations.html", "/movements", "/movements.html", "/income", "/income.html", "/app.js", "/recommendations.js", "/movements.js", "/income.js", "/carteira.csv", "/users", "/users.html", "/users.js", "/api/auth/me", "/api/recommendations", "/api/movements", "/api/users"}
+		allowed := []string{"/", "/index.html", "/positions", "/positions.html", "/recommendations", "/recommendations.html", "/movements", "/movements.html", "/income", "/income.html", "/letters", "/letters.html", "/app.js", "/recommendations.js", "/movements.js", "/income.js", "/letters.js", "/carteira.csv", "/users", "/users.html", "/users.js", "/api/auth/me", "/api/recommendations", "/api/movements", "/api/letters", "/api/letters/by-competence/2026-12", "/api/letters/l-1", "/api/letters/l-1/pdf", "/api/users"}
 		for _, path := range allowed {
 			w := doReq(http.MethodGet, path, "owner-tok", "")
 			if w.Code != http.StatusOK {
@@ -392,6 +499,21 @@ func TestAccessMatrix(t *testing.T) {
 		wMovDel := doReq(http.MethodDelete, "/api/movements/import/missing", "owner-tok", "")
 		if wMovDel.Code != http.StatusNotFound || wMovDel.Header().Get("Cache-Control") != "no-store" {
 			t.Fatalf("DELETE /api/movements/import/missing as owner = %d cc=%q, want 404 no-store", wMovDel.Code, wMovDel.Header().Get("Cache-Control"))
+		}
+		forbiddenLetters := []struct{ method, path, body string }{
+			{http.MethodPost, "/api/letters", `{"competence":"2026-12","title":"Carta","status":"draft"}`},
+			{http.MethodPut, "/api/letters/l-1", `{"competence":"2026-12","title":"Carta","status":"draft"}`},
+			{http.MethodDelete, "/api/letters/l-1", ""},
+			{http.MethodPut, "/api/letters/l-1/pdf", ""},
+			{http.MethodDelete, "/api/letters/l-1/pdf", ""},
+			{http.MethodPost, "/api/letters/extract-pdf", ""},
+			{http.MethodPost, "/api/letters/l-1/extract-pdf", ""},
+		}
+		for _, tc := range forbiddenLetters {
+			w := doReq(tc.method, tc.path, "owner-tok", tc.body)
+			if w.Code != http.StatusForbidden {
+				t.Fatalf("%s %s as owner = %d, want 403", tc.method, tc.path, w.Code)
+			}
 		}
 	})
 
@@ -487,7 +609,7 @@ func TestAuthAndUsersStayLiveWithoutCache(t *testing.T) {
 	movStore := &stubMovementsStore{}
 	portfolioCache := portfolio.NewCachedService(nil, exchange.NewCachedClient(exchange.Client{}, exchange.DefaultCacheTTL, nil), exchange.DefaultCacheTTL, nil)
 	imp := &imports{pending: map[string]preview{}, onConfirm: portfolioCache.Invalidate}
-	handler := newMux(nil, authStore, recommendations.NewCachedStore(recStore), movements.NewCachedStore(movStore), portfolioCache, imp, makeStubWebDir(t))
+	handler := newMux(nil, authStore, recommendations.NewCachedStore(recStore), movements.NewCachedStore(movStore), &stubLettersStore{}, &stubLettersExtractor{}, portfolioCache, imp, makeStubWebDir(t))
 
 	get := func(path string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
@@ -543,7 +665,7 @@ func TestImportOnConfirmInvalidatesOnlyPortfolioCache(t *testing.T) {
 			portfolioCache.Invalidate()
 		},
 	}
-	handler := newMux(nil, authStore, recommendations.NewCachedStore(recStore), movements.NewCachedStore(movStore), portfolioCache, imp, makeStubWebDir(t))
+	handler := newMux(nil, authStore, recommendations.NewCachedStore(recStore), movements.NewCachedStore(movStore), &stubLettersStore{}, &stubLettersExtractor{}, portfolioCache, imp, makeStubWebDir(t))
 
 	doReq := func(method, path, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))

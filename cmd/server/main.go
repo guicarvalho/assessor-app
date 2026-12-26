@@ -10,6 +10,7 @@ import (
 
 	"assessor/internal/auth"
 	"assessor/internal/exchange"
+	"assessor/internal/letters"
 	"assessor/internal/movements"
 	"assessor/internal/pdfimport"
 	"assessor/internal/portfolio"
@@ -41,11 +42,13 @@ func main() {
 	portfolioCache := portfolio.NewCachedService(db, exchangeCache, exchange.DefaultCacheTTL, nil)
 	recStore := recommendations.NewCachedStore(recommendations.NewSQLStore(db))
 	movStore := movements.NewCachedStore(movements.NewSQLStore(db))
+	lettersStore := letters.NewSQLStore(db)
+	lettersExtractor := letters.NewAIExtractorFromEnv()
 
 	pdfClient := pdfimport.NewClientFromEnv()
 	imp := &imports{db: db, pending: map[string]preview{}, extractPDF: pdfClient.Extract, onConfirm: portfolioCache.Invalidate}
-	// auth.Store, /api/auth/* e /api/users/* permanecem sempre ao vivo sem cache.
-	mux := newMux(db, auth.NewSQLStore(db), recStore, movStore, portfolioCache, imp, "web")
+	// auth.Store, /api/auth/*, /api/users/* e /api/letters* permanecem sempre ao vivo sem cache.
+	mux := newMux(db, auth.NewSQLStore(db), recStore, movStore, lettersStore, lettersExtractor, portfolioCache, imp, "web")
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -54,11 +57,12 @@ func main() {
 	log.Fatal(http.ListenAndServe(":"+port, mux))
 }
 
-func newMux(db *sql.DB, authStore auth.Store, recStore recommendations.Store, movStore movements.Store, portfolioCache *portfolio.CachedService, imp *imports, webDir string) http.Handler {
+func newMux(db *sql.DB, authStore auth.Store, recStore recommendations.Store, movStore movements.Store, lettersStore letters.Store, lettersExtractor letters.Extractor, portfolioCache *portfolio.CachedService, imp *imports, webDir string) http.Handler {
 	mux := http.NewServeMux()
 	authHandler := auth.NewHTTPHandler(authStore)
 	recHandler := recommendations.NewHTTPHandler(recStore)
 	movHandler := movements.NewHTTPHandler(movStore)
+	lettersHandler := letters.NewHTTPHandler(lettersStore, lettersExtractor)
 
 	serveWebFile := func(name string) http.Handler {
 		fullPath := filepath.Join(webDir, name)
@@ -97,6 +101,9 @@ func newMux(db *sql.DB, authStore auth.Store, recStore recommendations.Store, mo
 	}
 	requireOwner := func(h http.Handler) http.Handler {
 		return auth.RequireAuth(authStore, auth.RequireOwner(h))
+	}
+	requireManager := func(h http.Handler) http.Handler {
+		return auth.RequireAuth(authStore, auth.RequireManager(h))
 	}
 
 	// MCP permanece aberto e somente leitura.
@@ -142,11 +149,17 @@ func newMux(db *sql.DB, authStore auth.Store, recStore recommendations.Store, mo
 	mux.Handle("GET /income.js", requireAuth(serveWebFile("income.js")))
 	mux.Handle("GET /movements", requireAuth(serveWebFile("movements.html")))
 	mux.Handle("GET /movements.html", requireAuth(serveWebFile("movements.html")))
+	mux.Handle("GET /letters", requireAuth(serveWebFile("letters.html")))
+	mux.Handle("GET /letters.html", requireAuth(serveWebFile("letters.html")))
 	mux.Handle("GET /app.js", requireAuth(serveWebFile("app.js")))
 	mux.Handle("GET /import-wizard.js", requireAuth(serveWebFile("import-wizard.js")))
 	mux.Handle("GET /recommendations.js", requireAuth(serveWebFile("recommendations.js")))
 	mux.Handle("GET /movements.js", requireAuth(serveWebFile("movements.js")))
+	mux.Handle("GET /letters.js", requireAuth(serveWebFile("letters.js")))
 	mux.Handle("GET /api/movements", requireAuth(http.HandlerFunc(movHandler.List)))
+	mux.Handle("GET /api/letters", requireAuth(http.HandlerFunc(lettersHandler.List)))
+	mux.Handle("GET /api/letters/{id}", requireAuth(http.HandlerFunc(lettersHandler.GetByID)))
+	mux.Handle("GET /api/letters/{first}/{second}", requireAuth(http.HandlerFunc(lettersHandler.GetSubresource)))
 	mux.Handle("GET /api/recommendations", requireAuth(http.HandlerFunc(recHandler.List)))
 	mux.Handle("POST /api/recommendations", protectCSRF(requireAuth(http.HandlerFunc(recHandler.Create))))
 	mux.Handle("PATCH /api/recommendations/{id}", protectCSRF(requireAuth(http.HandlerFunc(recHandler.UpdateStatus))))
@@ -154,6 +167,15 @@ func newMux(db *sql.DB, authStore auth.Store, recStore recommendations.Store, mo
 	mux.Handle("GET /api/portfolio", requireAuth(portfolio.CachedHandler(portfolioCache)))
 	mux.Handle("GET /api/portfolio/history", requireAuth(portfolio.CachedHistoryHandler(portfolioCache)))
 	mux.Handle("GET /api/dates", requireAuth(portfolio.CachedDatesHandler(portfolioCache)))
+
+	// Rotas exclusivas de manager (gestão de cartas mensais).
+	mux.Handle("POST /api/letters", protectCSRF(requireManager(http.HandlerFunc(lettersHandler.Create))))
+	mux.Handle("PUT /api/letters/{id}", protectCSRF(requireManager(http.HandlerFunc(lettersHandler.Update))))
+	mux.Handle("DELETE /api/letters/{id}", protectCSRF(requireManager(http.HandlerFunc(lettersHandler.Delete))))
+	mux.Handle("PUT /api/letters/{id}/pdf", protectCSRF(requireManager(http.HandlerFunc(lettersHandler.PutPDF))))
+	mux.Handle("DELETE /api/letters/{id}/pdf", protectCSRF(requireManager(http.HandlerFunc(lettersHandler.DeletePDF))))
+	mux.Handle("POST /api/letters/extract-pdf", protectCSRF(requireManager(http.HandlerFunc(lettersHandler.ExtractPDFUpload))))
+	mux.Handle("POST /api/letters/{id}/extract-pdf", protectCSRF(requireManager(http.HandlerFunc(lettersHandler.ExtractPDFByID))))
 
 	// Rotas exclusivas de owner.
 	mux.Handle("GET /carteira.csv", requireOwner(serveWebFile("carteira.csv")))

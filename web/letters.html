@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#f6f7f4">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180">
+  <title>Cartas mensais | Assessor</title>
+  <link rel="stylesheet" href="/tokens.css">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/mobile.css">
+  <script>(function(){try{var h=document.documentElement,t=localStorage.getItem('assessor-theme'),d=t==='dark'||(t!=='light'&&window.matchMedia('(prefers-color-scheme: dark)').matches),m=document.querySelector('meta[name="theme-color"]');h.dataset.theme=d?'dark':'light';if(m)m.setAttribute('content',d?'#151813':'#f6f7f4');if(localStorage.getItem('assessor-sidebar-collapsed')==='1')h.dataset.sidebarCollapsed='1';if(localStorage.getItem('assessor-privacy')==='1')h.dataset.privacy='1';var u=JSON.parse(localStorage.getItem('assessor-auth-user')||'null');if(u&&u.role)h.dataset.userRole=u.role;h.classList.add('sidebar-boot');}catch(e){}})();</script>
+  <script src="/lucide-0.468.0-subset.min.js" defer></script>
+  <script src="/sidebar.js" defer></script>
+</head>
+<body>
+  <a href="#letters-heading" class="skip-link sr-only">Pular para o conteúdo</a>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Navegação principal">
+      <a class="brand" href="/">
+        <img class="brand-logo brand-logo-light" src="/logo-light.svg" alt="Assessor">
+        <img class="brand-logo brand-logo-dark" src="/logo-dark.svg" alt="Assessor">
+      </a>
+      <button id="sidebar-toggle" class="sidebar-toggle" type="button" aria-expanded="true" aria-label="Recolher menu lateral">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-left sidebar-icon-collapse" aria-hidden="true" data-lucide="chevron-left"><path d="m15 18-6-6 6-6"/></svg>
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right sidebar-icon-expand" aria-hidden="true" data-lucide="chevron-right"><path d="m9 18 6-6-6-6"/></svg>
+      </button>
+      <nav class="nav-list">
+        <a class="nav-item" href="/"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-layout-dashboard" data-lucide="layout-dashboard"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg><span>Visão geral</span></a>
+        <a class="nav-item" href="/positions"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-wallet" data-lucide="wallet"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg><span>Carteira</span></a>
+        <a class="nav-item" href="/recommendations"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-clipboard-list" data-lucide="clipboard-list"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg><span>Recomendações</span></a>
+        <a class="nav-item" href="/movements"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-left-right" data-lucide="arrow-left-right"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></svg><span>Movimentações</span></a>
+        <a class="nav-item" href="/income"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-coins" data-lucide="coins"><circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18"/><path d="M7 6h1v4"/><path d="m16.71 13.88.7.71-2.82 2.82"/></svg><span>Proventos</span></a>
+        <a class="nav-item active" aria-current="page" href="/letters"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-mail" data-lucide="mail"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg><span>Cartas mensais</span></a>
+        <a id="nav-users" class="nav-item" href="/users" hidden><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-users" data-lucide="users"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>Usuários</span></a>
+      </nav>
+      <div class="sidebar-foot">
+        <span id="user-role" class="user-role"></span>
+        <span class="app-version">v0.3.0</span>
+      </div>
+      <button id="theme-toggle" class="theme-toggle" type="button" aria-pressed="false">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-moon theme-icon-light" aria-hidden="true" data-lucide="moon"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sun theme-icon-dark" aria-hidden="true" data-lucide="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+        <span class="theme-label-light">Modo noturno</span>
+        <span class="theme-label-dark">Modo claro</span>
+      </button>
+      <button id="privacy-toggle" class="theme-toggle" type="button" aria-pressed="false" aria-label="Modo privacidade">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-eye privacy-icon-visible" aria-hidden="true" data-lucide="eye"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-eye-off privacy-icon-hidden" aria-hidden="true" data-lucide="eye-off"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></svg>
+        <span>Modo privacidade</span>
+      </button>
+      <button id="logout-btn" class="theme-toggle logout-btn" type="button" aria-label="Sair">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-log-out" data-lucide="log-out"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>
+        <span>Sair</span>
+      </button>
+    </aside>
+
+    <main class="main-content" data-page="letters">
+      <div id="message-region">
+        <div id="message-status" role="status" aria-live="polite"></div>
+        <div id="message-alert" role="alert"></div>
+      </div>
+
+      <!-- Vista 1: Lista de cartas -->
+      <div id="letters-list-view">
+        <div class="heading">
+          <div class="heading-copy">
+            <h1 id="letters-heading" tabindex="-1">Cartas mensais</h1>
+            <p class="heading-subtitle">Análise mensal do gestor sobre o mercado financeiro global, nacional e a estratégia da carteira</p>
+          </div>
+          <div class="letters-head-actions">
+            <label class="letters-year-picker">
+              <span class="sr-only">Filtrar por ano</span>
+              <select id="letters-year-filter" aria-label="Filtrar por ano">
+                <option value="">Todos os anos</option>
+              </select>
+            </label>
+            <button id="new-letter-btn" class="primary-action" type="button" hidden>
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-plus" aria-hidden="true" data-lucide="plus"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+              <span>Nova carta mensal</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="letters-kpis" class="letters-kpis" aria-label="Resumo de cartas mensais"></div>
+
+        <div id="letters-highlight" class="letters-highlight" hidden></div>
+
+        <section class="letters-history-panel" aria-labelledby="letters-history-title">
+          <div class="section-head">
+            <h2 id="letters-history-title">Histórico de cartas</h2>
+            <label class="status-picker">
+              <span>Situação</span>
+              <select id="letters-status-filter" aria-label="Filtrar por situação">
+                <option value="all">Todas</option>
+                <option value="unread">Não lidas</option>
+                <option value="read">Lidas</option>
+                <option value="draft" id="filter-status-draft" hidden>Rascunhos</option>
+              </select>
+            </label>
+          </div>
+          <div id="letters-list" class="letters-stack" aria-busy="true">
+            <p class="letters-empty">Carregando cartas mensais…</p>
+          </div>
+        </section>
+      </div>
+
+      <!-- Vista 2: Leitura da carta -->
+      <div id="letters-read-view" hidden>
+        <div class="letter-topbar">
+          <button id="read-back-btn" class="letter-back-link" type="button">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-left" aria-hidden="true" data-lucide="arrow-left"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
+            <span>Voltar para Cartas mensais</span>
+          </button>
+          <div class="letter-topbar-actions">
+            <a id="read-download-pdf" class="secondary letter-action-btn" href="#" hidden>
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-download" aria-hidden="true" data-lucide="download"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+              <span>Baixar PDF</span>
+            </a>
+            <button id="read-edit-btn" class="secondary letter-action-btn" type="button" hidden>
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pencil" aria-hidden="true" data-lucide="pencil"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>
+              <span>Editar carta</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="letter-read-layout" class="letter-read-layout">
+          <article id="letter-article" class="letter-article">
+            <div id="read-meta-row" class="letter-meta-row"></div>
+            <h1 id="read-letter-title" tabindex="-1"></h1>
+            <div id="read-summary-box" class="letter-summary-box" hidden>
+              <h2 class="letter-summary-heading">Resumo executivo</h2>
+              <div id="read-executive-summary" class="rich-content"></div>
+            </div>
+            <div id="read-sections" class="letter-sections"></div>
+          </article>
+
+          <aside id="read-pdf-aside" class="letter-side-panel" aria-labelledby="read-pdf-title" hidden>
+            <h2 id="read-pdf-title">Anexo completo</h2>
+            <p id="read-pdf-meta" class="letter-pdf-meta"></p>
+            <a id="read-aside-download-pdf" class="secondary letter-action-btn letter-full-btn" href="#">
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-download" aria-hidden="true" data-lucide="download"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+              <span>Baixar PDF</span>
+            </a>
+          </aside>
+        </div>
+      </div>
+
+      <!-- Vista 3: Editor do gestor -->
+      <div id="letters-editor-view" class="letter-editor-view" hidden>
+        <div class="letter-editor-back">
+          <button id="editor-back-btn" class="letter-back-link" type="button">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-left" aria-hidden="true" data-lucide="arrow-left"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
+            <span>Voltar para Cartas mensais</span>
+          </button>
+        </div>
+
+        <div class="heading letter-editor-heading">
+          <div class="heading-copy">
+            <div class="letter-editor-title-row">
+              <h1 id="editor-heading" tabindex="-1">Nova carta mensal</h1>
+              <span id="editor-status-pill" class="letter-pill" data-tone="warning">Rascunho</span>
+            </div>
+            <p class="heading-subtitle">Contextualize os eventos do mercado global e nacional e conecte à estratégia da carteira</p>
+          </div>
+          <div class="letter-editor-head-actions">
+            <button id="editor-preview-top-btn" class="secondary letter-action-btn" type="button">
+              <span>Pré-visualizar</span>
+            </button>
+          </div>
+        </div>
+
+        <form id="letter-editor-form" class="letter-editor-form" novalidate>
+          <!-- Painel 1: PDF e Extração com IA -->
+          <section class="letter-panel" aria-labelledby="editor-pdf-heading">
+            <h2 id="editor-pdf-heading">PDF da carta e extração com IA</h2>
+
+            <div id="letter-upload-zone" class="letter-upload-zone">
+              <div id="letter-upload-empty" class="letter-upload-empty">
+                <span class="letter-upload-ico" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-cloud-upload" data-lucide="cloud-upload"><path d="M12 13v8"/><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="m8 17 4-4 4 4"/></svg></span>
+                <strong>PDF da carta completa (opcional)</strong>
+                <p>Arraste o arquivo ou selecione do computador</p>
+                <small>PDF · máx. 15 MB</small>
+                <label class="letter-file-picker">
+                  <span>Selecionar arquivo</span>
+                  <input id="letter-pdf-input" type="file" accept=".pdf,application/pdf">
+                </label>
+              </div>
+
+              <div id="letter-upload-attached" class="letter-upload-attached" hidden>
+                <span class="letter-upload-ico letter-upload-ico-attached" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-file-text" data-lucide="file-text"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg></span>
+                <strong id="letter-pdf-name"></strong>
+                <p id="letter-pdf-subtitle">Arraste outro arquivo para substituir ou remova o anexo</p>
+                <small id="letter-pdf-details"></small>
+                <div class="letter-attached-actions">
+                  <label class="letter-replace-btn">
+                    <span>Substituir arquivo</span>
+                    <input id="letter-pdf-replace-input" type="file" accept=".pdf,application/pdf">
+                  </label>
+                  <button id="letter-pdf-remove-btn" class="danger-ghost letter-action-btn" type="button">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-trash-2" aria-hidden="true" data-lucide="trash-2"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>
+                    <span>Remover PDF</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <span id="letter-pdf-error" class="field-error" hidden></span>
+
+            <div id="ai-extract-box" class="ai-extract" data-estado="sem-pdf" aria-live="polite" aria-busy="false">
+              <div class="ai-extract-top">
+                <span class="ai-extract-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sparkles" data-lucide="sparkles"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/></svg></span>
+                <div class="ai-extract-copy">
+                  <div class="ai-extract-title-row">
+                    <h3 id="ai-extract-title" class="ai-extract-title">Extrair informações do PDF com IA</h3>
+                    <span id="ai-extract-badge" class="ai-extract-badge">Aguardando PDF</span>
+                  </div>
+                  <p id="ai-extract-desc" class="ai-extract-desc">Após anexar o PDF acima, extraia título, resumo executivo e seções automaticamente. Você revisa todos os campos antes de publicar.</p>
+                </div>
+              </div>
+
+              <div class="ai-extract-bar">
+                <div class="ai-extract-file">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-file-text" aria-hidden="true" data-lucide="file-text"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+                  <span id="ai-extract-file-label">Nenhum PDF anexado ainda</span>
+                </div>
+                <div class="ai-extract-actions">
+                  <button id="ai-extract-btn" class="ai-extract-btn" type="button" disabled>
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sparkles" aria-hidden="true" data-lucide="sparkles"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/></svg>
+                    <span id="ai-extract-btn-label">Extrair com IA</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="ai-extract-progress" role="progressbar" aria-label="Progresso da extração com IA" aria-valuetext="Analisando PDF…">
+                <span class="ai-extract-progress-fill"></span>
+              </div>
+
+              <p id="ai-extract-note" class="ai-extract-note">Anexe o PDF acima para habilitar a extração automática com IA.</p>
+            </div>
+          </section>
+
+          <!-- Painel 2: Competência, Título e Resumo executivo -->
+          <section class="letter-panel" aria-labelledby="editor-basics-heading">
+            <h2 id="editor-basics-heading" class="sr-only">Identificação e resumo</h2>
+            <div class="letter-meta-grid">
+              <div class="letter-field-wrap">
+                <label class="letter-field-label" for="letter-competence">Competência</label>
+                <input id="letter-competence" name="competence" type="month" placeholder="AAAA-MM" required>
+                <span id="letter-competence-error" class="field-error" hidden></span>
+              </div>
+              <div class="letter-field-wrap">
+                <label class="letter-field-label" for="letter-title">Título da carta</label>
+                <input id="letter-title" name="title" type="text" maxlength="240" placeholder="Ex.: Juros em desaceleração no exterior e cautela fiscal no Brasil" data-default-placeholder="Ex.: Juros em desaceleração no exterior e cautela fiscal no Brasil" required>
+                <span id="letter-title-extract-hint" class="letter-field-hint" hidden>Preenchendo automaticamente a partir do PDF…</span>
+                <span id="letter-title-error" class="field-error" hidden></span>
+              </div>
+            </div>
+
+            <div class="rich-editor-field" data-field="executive_summary" data-densidade="compacta" data-estado="padrao">
+              <div class="rich-editor-head">
+                <label class="rich-editor-label" id="label-executive_summary" for="editor-executive_summary">Resumo executivo</label>
+                <span class="rich-editor-hint" data-extract-hint data-default-hint="Exibido no card da listagem · obrigatório para publicar">Exibido no card da listagem · obrigatório para publicar</span>
+              </div>
+              <div class="rich-editor">
+                <div class="rich-toolbar" role="toolbar" aria-label="Formatação do Resumo executivo">
+                  <button class="rich-tool" type="button" data-cmd="bold" aria-label="Negrito" aria-pressed="false" title="Negrito"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-bold" aria-hidden="true" data-lucide="bold"><path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8"/></svg></button>
+                  <button class="rich-tool" type="button" data-cmd="italic" aria-label="Itálico" aria-pressed="false" title="Itálico"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-italic" aria-hidden="true" data-lucide="italic"><line x1="19" x2="10" y1="4" y2="4"/><line x1="14" x2="5" y1="20" y2="20"/><line x1="15" x2="9" y1="4" y2="20"/></svg></button>
+                  <span class="rich-sep" aria-hidden="true"></span>
+                  <button class="rich-tool" type="button" data-cmd="insertUnorderedList" aria-label="Lista com marcadores" aria-pressed="false" title="Lista com marcadores"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-list" aria-hidden="true" data-lucide="list"><path d="M3 12h.01"/><path d="M3 18h.01"/><path d="M3 6h.01"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M8 6h13"/></svg></button>
+                  <button class="rich-tool" type="button" data-cmd="insertOrderedList" aria-label="Lista numerada" aria-pressed="false" title="Lista numerada"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-list-ordered" aria-hidden="true" data-lucide="list-ordered"><path d="M10 12h11"/><path d="M10 18h11"/><path d="M10 6h11"/><path d="M4 10h2"/><path d="M4 6h1v4"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/></svg></button>
+                  <button class="rich-tool" type="button" data-cmd="blockquote" aria-label="Citação" aria-pressed="false" title="Citação"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-quote" aria-hidden="true" data-lucide="quote"><path d="M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/><path d="M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/></svg></button>
+                </div>
+                <div id="editor-executive_summary" class="rich-body" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="label-executive_summary" data-placeholder="Sintetize os principais destaques do mês e o posicionamento da carteira…"></div>
+                <div class="rich-skeleton" aria-hidden="true"><span></span><span></span><span></span></div>
+              </div>
+              <span id="error-executive_summary" class="field-error" hidden></span>
+            </div>
+          </section>
+
+          <!-- Painel 3: Cenário global -->
+          <section class="letter-panel" aria-labelledby="label-global_scenario">
+            <div class="letter-sec-header">
+              <div class="letter-sec-title">
+                <span class="letter-sec-dot dot-global" aria-hidden="true"></span>
+                <h2 id="label-global_scenario">Cenário global</h2>
+              </div>
+              <span class="rich-editor-hint" data-extract-hint data-default-hint="Texto rico">Texto rico</span>
+            </div>
+            <div class="rich-editor-field" data-field="global_scenario" data-densidade="padrao" data-estado="padrao">
+              <div class="rich-editor">
+                <div class="rich-toolbar" role="toolbar" aria-label="Formatação de Cenário global">
+                  <button class="rich-tool" type="button" data-cmd="bold" aria-label="Negrito" aria-pressed="false" title="Negrito"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-bold" aria-hidden="true" data-lucide="bold"><path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8"/></svg></button>
+                  <button class="rich-tool" type="button" data-cmd="italic" aria-label="Itálico" aria-pressed="false" title="Itálico"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-italic" aria-hidden="true" data-lucide="italic"><line x1="19" x2="10" y1="4" y2="4"/><line x1="14" x2="5" y1="20" y2="20"/><line x1="15" x2="9" y1="4" y2="20"/></svg></button>
+                  <span class="rich-sep" aria-hidden="true"></span>
+                  <button class="rich-tool" type="button" data-cmd="insertUnorderedList" aria-label="Lista com marcadores" aria-pressed="false" title="Lista com marcadores"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-list" aria-hidden="true" data-lucide="list"><path d="M3 12h.01"/><path d="M3 18h.01"/><path d="M3 6h.01"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M8 6h13"/></svg></button>
+                  <button class="rich-tool" type="button" data-cmd="insertOrderedList" aria-label="Lista numerada" aria-pressed="false" title="Lista numerada"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-list-ordered" aria-hidden="true" data-lucide="list-ordered"><path d="M10 12h11"/><path d="M10 18h11"/><path d="M10 6h11"/><path d="M4 10h2"/><path d="M4 6h1v4"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/></svg></button>
+                  <button class="rich-tool" type="button" data-cmd="blockquote" aria-label="Citação" aria-pressed="false" title="Citação"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-quote" aria-hidden="true" data-lucide="quote"><path d="M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/><path d="M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/></svg></button>
+                </div>
+                <div id="editor-global_scenario" class="rich-body" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="label-global_scenario" data-placeholder="Descreva os principais eventos internacionais, juros externos e bolsas globais…"></div>
+                <div class="rich-skeleton" aria-hidden="true"><span></span><span></span><span></span></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Painel 4: Cenário nacional -->
+          <section class="letter-panel" aria-labelledby="label-national_scenario">
+            <div class="letter-sec-header">
+              <div class="letter-sec-title">
+                <span class="letter-sec-dot dot-national" aria-hidden="true"></span>
+                <h2 id="label-national_scenario">Cenário nacional</h2>
+              </div>
+              <span class="rich-editor-hint" data-extract-hint data-default-hint="Texto rico">Texto rico</span>
+            </div>
+            <div class="rich-editor-field" data-field="national_scenario" data-densidade="padrao" data-estado="padrao">
+              <div class="rich-editor">
+                <div class="rich-toolbar" role="toolbar" aria-label="Formatação de Cenário nacional">
+                  <button class="rich-tool" type="button" data-cmd="bold" aria-label="Negrito" aria-pressed="false" title="Negrito"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-bold" aria-hidden="true" data-lucide="bold"><path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8"/></svg></button>
+                  <button class="rich-tool" type="button" data-cmd="italic" aria-label="Itálico" aria-pressed="false" title="Itálico"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-italic" aria-hidden="true" data-lucide="italic"><line x1="19" x2="10" y1="4" y2="4"/><line x1="14" x2="5" y1="20" y2="20"/><line x1="15" x2="9" y1="4" y2="20"/></svg></button>
+                  <span class="rich-sep" aria-hidden="true"></span>
+                  <button class="rich-tool" type="button" data-cmd="insertUnorderedList" aria-label="Lista com marcadores" aria-pressed="false" title="Lista com marcadores"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-list" aria-hidden="true" data-lucide="list"><path d="M3 12h.01"/><path d="M3 18h.01"/><path d="M3 6h.01"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M8 6h13"/></svg></button>
+                  <button class="rich-tool" type="button" data-cmd="insertOrderedList" aria-label="Lista numerada" aria-pressed="false" title="Lista numerada"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-list-ordered" aria-hidden="true" data-lucide="list-ordered"><path d="M10 12h11"/><path d="M10 18h11"/><path d="M10 6h11"/><path d="M4 10h2"/><path d="M4 6h1v4"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/></svg></button>
+                  <button class="rich-tool" type="button" data-cmd="blockquote" aria-label="Citação" aria-pressed="false" title="Citação"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-quote" aria-hidden="true" data-lucide="quote"><path d="M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/><path d="M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/></svg></button>
+                </div>
+                <div id="editor-national_scenario" class="rich-body" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="label-national_scenario" data-placeholder="Analise inflação, juros domésticos, cenário fiscal e mercado local…"></div>
+                <div class="rich-skeleton" aria-hidden="true"><span></span><span></span><span></span></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Painel 5: Impacto e estratégia da carteira -->
+          <section class="letter-panel" aria-labelledby="label-portfolio_strategy">
+            <div class="letter-sec-header">
+              <div class="letter-sec-title">
+                <span class="letter-sec-dot dot-strategy" aria-hidden="true"></span>
+                <h2 id="label-portfolio_strategy">Impacto e estratégia da carteira</h2>
+              </div>
+              <span class="rich-editor-hint" data-extract-hint data-default-hint="Opcional">Opcional</span>
+            </div>
+            <div class="rich-editor-field" data-field="portfolio_strategy" data-densidade="padrao" data-estado="padrao">
+              <div class="rich-editor">
+                <div class="rich-toolbar" role="toolbar" aria-label="Formatação de Impacto e estratégia da carteira">
+                  <button class="rich-tool" type="button" data-cmd="bold" aria-label="Negrito" aria-pressed="false" title="Negrito"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-bold" aria-hidden="true" data-lucide="bold"><path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8"/></svg></button>
+                  <button class="rich-tool" type="button" data-cmd="italic" aria-label="Itálico" aria-pressed="false" title="Itálico"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-italic" aria-hidden="true" data-lucide="italic"><line x1="19" x2="10" y1="4" y2="4"/><line x1="14" x2="5" y1="20" y2="20"/><line x1="15" x2="9" y1="4" y2="20"/></svg></button>
+                  <span class="rich-sep" aria-hidden="true"></span>
+                  <button class="rich-tool" type="button" data-cmd="insertUnorderedList" aria-label="Lista com marcadores" aria-pressed="false" title="Lista com marcadores"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-list" aria-hidden="true" data-lucide="list"><path d="M3 12h.01"/><path d="M3 18h.01"/><path d="M3 6h.01"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M8 6h13"/></svg></button>
+                  <button class="rich-tool" type="button" data-cmd="insertOrderedList" aria-label="Lista numerada" aria-pressed="false" title="Lista numerada"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-list-ordered" aria-hidden="true" data-lucide="list-ordered"><path d="M10 12h11"/><path d="M10 18h11"/><path d="M10 6h11"/><path d="M4 10h2"/><path d="M4 6h1v4"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/></svg></button>
+                  <button class="rich-tool" type="button" data-cmd="blockquote" aria-label="Citação" aria-pressed="false" title="Citação"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-quote" aria-hidden="true" data-lucide="quote"><path d="M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/><path d="M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/></svg></button>
+                </div>
+                <div id="editor-portfolio_strategy" class="rich-body" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="label-portfolio_strategy" data-placeholder="Explique como o cenário impacta a carteira e quais movimentos estão planejados…"></div>
+                <div class="rich-skeleton" aria-hidden="true"><span></span><span></span><span></span></div>
+              </div>
+            </div>
+          </section>
+
+          <div class="letter-editor-actions">
+            <div class="letter-editor-actions-left">
+              <span id="editor-extracting-status" class="letter-extracting-status" hidden>Extraindo informações do PDF com IA…</span>
+              <button id="editor-delete-btn" class="danger-ghost letter-action-btn" type="button" hidden>
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-trash-2" aria-hidden="true" data-lucide="trash-2"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>
+                <span>Excluir rascunho</span>
+              </button>
+            </div>
+            <div class="letter-editor-actions-right">
+              <button id="editor-preview-btn" class="secondary letter-action-btn" type="button">Pré-visualizar</button>
+              <button id="editor-save-draft-btn" class="secondary letter-action-btn" type="button">Salvar rascunho</button>
+              <button id="editor-publish-btn" class="primary-action letter-action-btn" type="submit">Publicar carta</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </main>
+  </div>
+
+  <!-- Diálogo de pré-visualização da carta -->
+  <dialog id="letter-preview-dialog" class="letter-preview-dialog" aria-labelledby="letter-preview-title" closedby="any">
+    <div class="letter-preview-head">
+      <h1 id="letter-preview-title">Pré-visualização da carta</h1>
+      <form method="dialog">
+        <button type="submit" value="close" class="secondary letter-preview-close" aria-label="Fechar pré-visualização">
+          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-x" aria-hidden="true" data-lucide="x"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </form>
+    </div>
+    <div id="letter-preview-body" class="letter-preview-body"></div>
+    <form method="dialog" class="dialog-actions letter-preview-foot">
+      <button type="submit" value="close" class="secondary" autofocus>Voltar ao editor</button>
+    </form>
+  </dialog>
+
+  <script src="/letters.js" defer></script>
+</body>
+</html>

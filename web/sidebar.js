@@ -40,6 +40,7 @@
   const moreSubtitles = {
     '/movements': 'Compras, vendas e histórico',
     '/income': 'Dividendos, rendimentos e JCP',
+    '/letters': 'Análises mensais do gestor e PDFs',
     '/users': 'Acessos e permissões da carteira',
   };
 

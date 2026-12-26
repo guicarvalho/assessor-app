@@ -109,7 +109,7 @@ components:
 
 A interface do Assessor combina a precisão serena de um relatório patrimonial bem composto com a agilidade de um aplicativo operacional diário. Em vez de ruído visual, gradientes decorativos ou sombras pesadas, toda a hierarquia nasce do contraste limpo entre superfícies neutras levemente quentes (papel branco sobre fundo pedra-sálvia no claro; grafite-floresta profundo no escuro), tipografia geométrica nítida e números tabulares sempre alinhados.
 
-O acento verde-lima (`#b8fa37`) entra de forma cirúrgica: ele aponta a ação primária e o item ativo de navegação, nunca disputando atenção com os dados financeiros. O resultado é uma experiência de modo **Operate** / **Read** calma, confiável e legível em segundos no desktop e no celular — totalmente sincronizada com o canvas oficial do Doop (`4_fDuDQqDQ`: 79 tokens tipados com tema `dark`, `01 · Protótipo Web`, `02 · Protótipo Mobile`, 12 pranchas em `03 · Sistema de design` e 47 componentes em `04 · Componentes`).
+O acento verde-lima (`#b8fa37`) entra de forma cirúrgica: ele aponta a ação primária e o item ativo de navegação, nunca disputando atenção com os dados financeiros. O resultado é uma experiência de modo **Operate** / **Read** calma, confiável e legível em segundos no desktop e no celular — totalmente sincronizada com o canvas oficial do Doop (`4_fDuDQqDQ`: 79 tokens tipados com tema `dark`, `01 · Protótipo Web`, `02 · Protótipo Mobile`, 12 pranchas em `03 · Sistema de design` e 49 componentes em `04 · Componentes`).
 
 **Key Characteristics:**
 - Superfícies flat delimitadas por bordas finas de `1px`, reservando sombras exclusivamente para sobreposições (modais `<dialog>`, toasts, popovers e barra móvel flutuante).
@@ -200,19 +200,21 @@ O Assessor adota uma arquitetura **estritamente flat em repouso**: profundidade 
 
 ## Components
 
-Biblioteca unificada de **47 componentes** em `04 · Componentes` (Doop `4_fDuDQqDQ`):
+Biblioteca unificada de **49 componentes** em `04 · Componentes` (Doop `4_fDuDQqDQ`):
 
 ### Buttons (`Botão`, `Atualizar`)
 - **Shape:** `--radius-field` (`12px`), `min-height: 44px`, ícone Lucide `18px` à esquerda com `gap: 8px`.
 - **Variants:** `primario` (`--lime` + `--night`, máx. 1 por tela), `secundario` (`--paper` + `1px solid --line`), `fantasma` (transparente), `destrutivo` (texto `--color-danger` + `<dialog>` obrigatório), `foco` (na própria borda), `pressionado` (`brightness(0.88)`), `desabilitado` (`opacity: 0.45`).
 - **Focus (Regra de Foco na Borda):** `outline: none; box-shadow: inset 0 0 0 2px var(--focus-ring)` em botões, links, abas e navegação (fallback `outline: 2px solid Highlight` em `@media (forced-colors: active)`). **Proibido** `outline-offset` externo.
 
-### Forms & Selection (`Campo de texto`, `Campo de senha`, `Seletor`, `Caixa de seleção`, `Botão de opção`, `Interruptor`, `Abas segmentadas`, `Zona de upload`)
+### Forms & Selection (`Campo de texto`, `Campo de senha`, `Área de texto`, `Editor de texto rico`, `Extração com IA`, `Seletor`, `Caixa de seleção`, `Botão de opção`, `Interruptor`, `Abas segmentadas`, `Zona de upload`)
 - **Inputs/Selects:** `--paper`, `1px solid var(--line)`, `--radius-field` (`12px`), `min-height: 44px`, rótulos explícitos 8px acima com `for`/`id`, foco na própria borda (`outline: none; border-color: var(--focus-ring); box-shadow: inset 0 0 0 1px var(--focus-ring)`), estado de erro com borda `--color-danger` + mensagem acionável e desabilitado com `opacity: 0.45`.
+- **Área de texto vs. Editor de texto rico:** use `Área de texto` para comentários e observações curtas; use `Editor de texto rico` nas seções editoriais da Carta mensal (`Resumo executivo`, `Cenário global`, `Cenário nacional`, `Impacto e estratégia`). O editor combina barra de ferramentas flat (`--bg`, borda inferior `1px solid var(--line)`, ícones Lucide `bold`, `italic`, `heading-2`, `list`, `list-ordered`, `quote`, `link-2` com alvos `min-height: 44px`), área editável em `--paper`, foco `:focus-within` na própria borda (`inset 1px`), citações flat (`1px solid var(--line)`, sem `border-left` grosso) e estado `carregando` em skeleton flat (barra em `opacity: 0.45`) durante a extração por IA.
 - **Checkboxes & Radios:** alvo vertical `44px`, controle `20×20px` com foco na própria borda e estados `desmarcado`/`marcado`/`indeterminado`/`foco`/`desabilitado`.
 - **Switches:** `<button role="switch" aria-checked>` com trilha `--lime` quando ativo.
 - **Segmented Tabs:** `role="tablist"` em superfície `--bg` com aba ativa em `--paper`.
 - **Upload Zone:** único elemento com borda `1px dashed`, indicando revisão obrigatória em 2 etapas.
+- **Extração com IA (`Extração com IA`):** painel flat (`--paper` / `--bg` + `1px solid var(--line)`, sem gradientes ou cores neon) sempre pareado à `Zona de upload` do PDF no topo do formulário (antes dos campos preenchidos). Usa ícone Lucide `sparkles`, botão secundário `44px` (preservando a Regra do Lima Cirúrgico), 5 estados (`sem-pdf`, `padrao`, `processando`, `preenchido`, `erro`) — com botão desabilitado em `opacity: 0.45` enquanto nenhum PDF foi anexado, barra de progresso flat `4px` (`--color-info`) + `aria-busy="true"` + `aria-live="polite"` + campos em `carregando` e botões de envio travados durante `processando` — e indicação explícita de revisão humana obrigatória antes de publicar.
 
 ### Badges, Chips & Feedback (`Pílula de status`, `Tag de classe`, `Chip de filtro`, `Alerta inline`, `Notificação toast`, `Paginação`, `Modal de confirmação`)
 - **Pills & Tags:** pílulas (`999px`) em 5 tons (`neutro`, `positivo`, `atencao`, `negativo`, `destaque`); tags de classe (`8px`) com ponto `--class-*`.
