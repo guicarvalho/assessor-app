@@ -15,6 +15,40 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
+  storage:
+    image: rustfs/rustfs:1.0.0-alpha.85
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY_ID:-assessoradmin}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_ACCESS_KEY:-assessoradmin}
+    volumes:
+      - storage_data:/data
+    ports:
+      - "127.0.0.1:${S3_PORT:-9000}:9000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/health >/dev/null || exit 1"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  storage-init:
+    image: amazon/aws-cli:latest
+    depends_on:
+      storage:
+        condition: service_healthy
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-assessoradmin}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-assessoradmin}
+      AWS_DEFAULT_REGION: ${S3_REGION:-auto}
+      S3_BUCKET: ${S3_BUCKET:-assessor-letters}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        if ! aws --endpoint-url http://storage:9000 s3api head-bucket --bucket "$${S3_BUCKET}" 2>/dev/null; then
+          aws --endpoint-url http://storage:9000 s3api create-bucket --bucket "$${S3_BUCKET}"
+        fi
   app:
     build: .
     environment:
@@ -26,10 +60,20 @@ services:
       BOOTSTRAP_OWNER_EMAIL: ${BOOTSTRAP_OWNER_EMAIL:-}
       BOOTSTRAP_OWNER_PASSWORD: ${BOOTSTRAP_OWNER_PASSWORD:-}
       BOOTSTRAP_OWNER_NAME: ${BOOTSTRAP_OWNER_NAME:-}
+      S3_ENDPOINT: http://storage:9000
+      S3_PUBLIC_ENDPOINT: http://127.0.0.1:${S3_PORT:-9000}
+      S3_BUCKET: ${S3_BUCKET:-assessor-letters}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-assessoradmin}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-assessoradmin}
+      S3_REGION: ${S3_REGION:-auto}
+      S3_USE_PATH_STYLE: "true"
     ports:
       - "0.0.0.0:${APP_PORT:-8080}:8080"
     depends_on:
       db:
         condition: service_healthy
+      storage-init:
+        condition: service_completed_successfully
 volumes:
   postgres_data:
+  storage_data:

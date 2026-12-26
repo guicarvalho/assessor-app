@@ -43,12 +43,20 @@ func main() {
 	recStore := recommendations.NewCachedStore(recommendations.NewSQLStore(db))
 	movStore := movements.NewCachedStore(movements.NewSQLStore(db))
 	lettersStore := letters.NewSQLStore(db)
+	objectStoreCfg, err := letters.LoadObjectStoreConfigFromEnv()
+	if err != nil {
+		log.Fatalf("configuração de object storage inválida: %v", err)
+	}
+	lettersObjectStore, err := letters.NewS3ObjectStore(context.Background(), objectStoreCfg)
+	if err != nil {
+		log.Fatalf("falha ao inicializar object storage: %v", err)
+	}
 	lettersExtractor := letters.NewAIExtractorFromEnv()
 
 	pdfClient := pdfimport.NewClientFromEnv()
 	imp := &imports{db: db, pending: map[string]preview{}, extractPDF: pdfClient.Extract, onConfirm: portfolioCache.Invalidate}
 	// auth.Store, /api/auth/*, /api/users/* e /api/letters* permanecem sempre ao vivo sem cache.
-	mux := newMux(db, auth.NewSQLStore(db), recStore, movStore, lettersStore, lettersExtractor, portfolioCache, imp, "web")
+	mux := newMux(db, auth.NewSQLStore(db), recStore, movStore, lettersStore, lettersObjectStore, lettersExtractor, portfolioCache, imp, "web")
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -57,12 +65,12 @@ func main() {
 	log.Fatal(http.ListenAndServe(":"+port, mux))
 }
 
-func newMux(db *sql.DB, authStore auth.Store, recStore recommendations.Store, movStore movements.Store, lettersStore letters.Store, lettersExtractor letters.Extractor, portfolioCache *portfolio.CachedService, imp *imports, webDir string) http.Handler {
+func newMux(db *sql.DB, authStore auth.Store, recStore recommendations.Store, movStore movements.Store, lettersStore letters.Store, lettersObjectStore letters.ObjectStore, lettersExtractor letters.Extractor, portfolioCache *portfolio.CachedService, imp *imports, webDir string) http.Handler {
 	mux := http.NewServeMux()
 	authHandler := auth.NewHTTPHandler(authStore)
 	recHandler := recommendations.NewHTTPHandler(recStore)
 	movHandler := movements.NewHTTPHandler(movStore)
-	lettersHandler := letters.NewHTTPHandler(lettersStore, lettersExtractor)
+	lettersHandler := letters.NewHTTPHandler(lettersStore, lettersObjectStore, lettersExtractor)
 
 	serveWebFile := func(name string) http.Handler {
 		fullPath := filepath.Join(webDir, name)

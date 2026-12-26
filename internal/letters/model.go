@@ -55,12 +55,12 @@ type LetterPDF struct {
 	UploadedAt time.Time `json:"uploaded_at"`
 }
 
-// LetterPDFData representa o anexo PDF completo (metadados + conteúdo binário).
-type LetterPDFData struct {
+// LetterPDFMeta representa os metadados do anexo PDF armazenado no object storage.
+type LetterPDFMeta struct {
 	Filename    string
 	ContentType string
 	SizeBytes   int
-	Data        []byte
+	ObjectKey   string
 	UploadedAt  time.Time
 }
 
