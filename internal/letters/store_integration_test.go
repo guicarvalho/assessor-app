@@ -1,7 +1,6 @@
 package letters
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -205,26 +204,40 @@ func TestSQLStoreFullLifecycle(t *testing.T) {
 		t.Fatalf("afterAllRead unexpected: letters=%d highlighted=%+v summary=%+v", len(afterAllRead.Letters), afterAllRead.HighlightedUnread, afterAllRead.Summary)
 	}
 
-	// 8. Upload, substituição e download de PDF no rascunho e publicação somente com resumo + PDF
-	pdfMeta, err := s.PutPDF(ctx, draft2026.ID, "carta-dez.pdf", validPDF)
+	// 8. Metadados de PDF (UpsertPDFMeta, GetPDFMeta, DeletePDFMeta) sem dados binários no DB
+	keyV1 := NewObjectKey(draft2026.ID)
+	pdfMeta, oldKey, err := s.UpsertPDFMeta(ctx, draft2026.ID, "carta-dez.pdf", keyV1, len(validPDF))
 	if err != nil {
-		t.Fatalf("PutPDF draft: %v", err)
+		t.Fatalf("UpsertPDFMeta draft: %v", err)
+	}
+	if oldKey != "" {
+		t.Fatalf("first UpsertPDFMeta oldKey = %q, want empty", oldKey)
 	}
 	if pdfMeta.Filename != "carta-dez.pdf" || pdfMeta.SizeBytes != len(validPDF) {
 		t.Fatalf("unexpected pdfMeta: %+v", pdfMeta)
 	}
 
+	// Carta inexistente retorna ErrNotFound (FK 23503)
+	if _, _, err := s.UpsertPDFMeta(ctx, "00000000-0000-0000-0000-000000000000", "x.pdf", NewObjectKey("missing"), 12); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("UpsertPDFMeta missing letter err = %v, want ErrNotFound", err)
+	}
+
 	// Owner não acessa PDF de rascunho
-	if _, err := s.GetPDF(ctx, draft2026.ID, false); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("owner GetPDF draft err = %v, want ErrNotFound", err)
+	if _, err := s.GetPDFMeta(ctx, draft2026.ID, false); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("owner GetPDFMeta draft err = %v, want ErrNotFound", err)
 	}
-	// Substituição do PDF
-	if _, err := s.PutPDF(ctx, draft2026.ID, "carta-dez-v2.pdf", replacedPDF); err != nil {
-		t.Fatalf("PutPDF replace: %v", err)
+	// Substituição do PDF retorna oldKey = keyV1
+	keyV2 := NewObjectKey(draft2026.ID)
+	_, oldKey, err = s.UpsertPDFMeta(ctx, draft2026.ID, "carta-dez-v2.pdf", keyV2, len(replacedPDF))
+	if err != nil {
+		t.Fatalf("UpsertPDFMeta replace: %v", err)
 	}
-	gotPDF, err := s.GetPDF(ctx, draft2026.ID, true)
-	if err != nil || gotPDF.Filename != "carta-dez-v2.pdf" || !bytes.Equal(gotPDF.Data, replacedPDF) {
-		t.Fatalf("GetPDF replaced = (%+v, %v)", gotPDF, err)
+	if oldKey != keyV1 {
+		t.Fatalf("replace oldKey = %q, want %q", oldKey, keyV1)
+	}
+	gotPDF, err := s.GetPDFMeta(ctx, draft2026.ID, true)
+	if err != nil || gotPDF.Filename != "carta-dez-v2.pdf" || gotPDF.ObjectKey != keyV2 || gotPDF.SizeBytes != len(replacedPDF) {
+		t.Fatalf("GetPDFMeta replaced = (%+v, %v)", gotPDF, err)
 	}
 
 	// Publica rascunho apenas com resumo + PDF (sem seções de texto)
@@ -242,8 +255,19 @@ func TestSQLStoreFullLifecycle(t *testing.T) {
 	}
 
 	// Rejeita remoção de PDF quando carta publicada não tem seções de texto
-	if err := s.DeletePDF(ctx, publishedFromDraft.ID); !errors.Is(err, ErrInvalidInput) {
-		t.Fatalf("DeletePDF invalidating published err = %v, want ErrInvalidInput", err)
+	if _, err := s.DeletePDFMeta(ctx, publishedFromDraft.ID); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("DeletePDFMeta invalidating published err = %v, want ErrInvalidInput", err)
+	}
+
+	// DeletePDFMeta em carta inexistente retorna ErrNotFound
+	if _, err := s.DeletePDFMeta(ctx, "00000000-0000-0000-0000-000000000000"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("DeletePDFMeta missing err = %v, want ErrNotFound", err)
+	}
+
+	// DeletePDFMeta idempotente quando carta existe sem PDF
+	removedKey, err := s.DeletePDFMeta(ctx, pub2025.ID)
+	if err != nil || removedKey != "" {
+		t.Fatalf("DeletePDFMeta idempotent = (%q, %v), want (\"\", nil)", removedKey, err)
 	}
 
 	// Rejeita reversão published -> draft e exclusão de carta publicada
@@ -255,7 +279,7 @@ func TestSQLStoreFullLifecycle(t *testing.T) {
 	}); !errors.Is(err, ErrImmutable) {
 		t.Fatalf("Update published -> draft err = %v, want ErrImmutable", err)
 	}
-	if err := s.Delete(ctx, publishedFromDraft.ID); !errors.Is(err, ErrImmutable) {
+	if _, err := s.Delete(ctx, publishedFromDraft.ID); !errors.Is(err, ErrImmutable) {
 		t.Fatalf("Delete published err = %v, want ErrImmutable", err)
 	}
 
@@ -272,22 +296,23 @@ func TestSQLStoreFullLifecycle(t *testing.T) {
 		t.Fatalf("Update competence collision err = %v, want ConflictError(%s, 2026-11)", err, pub2026.ID)
 	}
 
-	// Edita publicada adicionando texto e alterando competência para 2027-01, depois remove PDF com sucesso
+	// Edita publicada adicionando texto e alterando competência para 2027-01, depois remove PDF retornando object_key
 	editedPub, err := s.Update(ctx, publishedFromDraft.ID, SaveInput{
-		Competence:       "2027-01",
-		Title:            "Carta janeiro 2027",
-		ExecutiveSummary: "<p>Resumo atualizado</p>",
+		Competence:        "2027-01",
+		Title:             "Carta janeiro 2027",
+		ExecutiveSummary:  "<p>Resumo atualizado</p>",
 		PortfolioStrategy: "<p>Estratégia atualizada</p>",
-		Status:           StatusPublished,
+		Status:            StatusPublished,
 	})
 	if err != nil || editedPub.Competence != "2027-01" {
 		t.Fatalf("Update published competence = (%+v, %v)", editedPub, err)
 	}
-	if err := s.DeletePDF(ctx, editedPub.ID); err != nil {
-		t.Fatalf("DeletePDF with text section err: %v", err)
+	deletedKey, err := s.DeletePDFMeta(ctx, editedPub.ID)
+	if err != nil || deletedKey != keyV2 {
+		t.Fatalf("DeletePDFMeta with text section = (%q, %v), want (%q, nil)", deletedKey, err, keyV2)
 	}
 
-	// 9. Exclusão de rascunho remove PDF em cascata (ON DELETE CASCADE)
+	// 9. Exclusão de rascunho remove PDF em cascata e retorna object_key
 	tempDraft, err := s.Create(ctx, SaveInput{
 		Competence: "2027-02",
 		Title:      "Rascunho temporário",
@@ -296,11 +321,13 @@ func TestSQLStoreFullLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Create tempDraft: %v", err)
 	}
-	if _, err := s.PutPDF(ctx, tempDraft.ID, "temp.pdf", validPDF); err != nil {
-		t.Fatalf("PutPDF tempDraft: %v", err)
+	tempKey := NewObjectKey(tempDraft.ID)
+	if _, _, err := s.UpsertPDFMeta(ctx, tempDraft.ID, "temp.pdf", tempKey, len(validPDF)); err != nil {
+		t.Fatalf("UpsertPDFMeta tempDraft: %v", err)
 	}
-	if err := s.Delete(ctx, tempDraft.ID); err != nil {
-		t.Fatalf("Delete tempDraft: %v", err)
+	cascadeKey, err := s.Delete(ctx, tempDraft.ID)
+	if err != nil || cascadeKey != tempKey {
+		t.Fatalf("Delete tempDraft = (%q, %v), want (%q, nil)", cascadeKey, err, tempKey)
 	}
 	var pdfCount int
 	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM manager_letter_pdfs WHERE letter_id = $1`, tempDraft.ID).Scan(&pdfCount); err != nil {
@@ -308,5 +335,24 @@ func TestSQLStoreFullLifecycle(t *testing.T) {
 	}
 	if pdfCount != 0 {
 		t.Fatalf("expected cascade delete of PDF, got %d", pdfCount)
+	}
+
+	// Exclusão de rascunho sem PDF retorna ("", nil)
+	noPDFDraft, err := s.Create(ctx, SaveInput{
+		Competence: "2027-03",
+		Title:      "Rascunho sem PDF",
+		Status:     StatusDraft,
+	}, manager.ID, manager.Name)
+	if err != nil {
+		t.Fatalf("Create noPDFDraft: %v", err)
+	}
+	emptyKey, err := s.Delete(ctx, noPDFDraft.ID)
+	if err != nil || emptyKey != "" {
+		t.Fatalf("Delete noPDFDraft = (%q, %v), want (\"\", nil)", emptyKey, err)
+	}
+
+	// Exclusão de carta inexistente retorna ErrNotFound
+	if _, err := s.Delete(ctx, "00000000-0000-0000-0000-000000000000"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("Delete missing err = %v, want ErrNotFound", err)
 	}
 }
