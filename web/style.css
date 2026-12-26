@@ -3303,6 +3303,28 @@ main[data-page="letters"] .primary-action svg {
   padding: var(--space-6) var(--space-5);
   transition: border-color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
 }
+.letter-pill[data-tone="info"] {
+  background: color-mix(in srgb, var(--color-info) 14%, var(--paper));
+  color: var(--color-info);
+}
+.letter-meta-grid input:disabled {
+  background: var(--bg);
+  color: var(--muted);
+  cursor: not-allowed;
+}
+.letter-field-hint {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+.letter-extracting-status {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-info);
+}
+.letter-upload-zone[data-extracting="true"] {
+  opacity: 0.6;
+  pointer-events: none;
+}
 .letter-upload-zone:hover {
   border-color: var(--focus-ring);
   background: var(--paper);
@@ -3614,6 +3636,12 @@ main[data-page="letters"] .primary-action svg {
   color: var(--color-positive);
   flex-shrink: 0;
 }
+.ai-extract[data-estado="sem-pdf"] .ai-extract-btn,
+.ai-extract[data-estado="processando"] .ai-extract-btn {
+  opacity: 0.45;
+  cursor: not-allowed;
+  pointer-events: none;
+}
 .ai-extract[data-estado="sem-pdf"] .ai-extract-btn svg {
   color: var(--muted);
 }
@@ -3622,6 +3650,7 @@ main[data-page="letters"] .primary-action svg {
 }
 .ai-extract-progress {
   display: none;
+  position: relative;
   height: 4px;
   border-radius: var(--radius-pill);
   background: var(--bg);
@@ -3632,10 +3661,15 @@ main[data-page="letters"] .primary-action svg {
 }
 .ai-extract-progress-fill {
   display: block;
-  width: 62%;
+  width: 45%;
   height: 100%;
   border-radius: var(--radius-pill);
   background: var(--color-info);
+  animation: ai-progress-slide 1.5s var(--ease-standard) infinite;
+}
+@keyframes ai-progress-slide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(260%); }
 }
 .ai-extract-note {
   margin: 0;
@@ -3852,6 +3886,17 @@ main[data-page="letters"] .primary-action svg {
   height: 12px;
   border-radius: var(--radius-tag);
   background: color-mix(in srgb, var(--ink) 9%, var(--bg));
+  animation: rich-skeleton-pulse 1.4s var(--ease-standard) infinite;
+}
+@keyframes rich-skeleton-pulse {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-extract-progress-fill,
+  .rich-skeleton span {
+    animation: none;
+  }
 }
 .rich-skeleton span:nth-child(1) { width: 90%; }
 .rich-skeleton span:nth-child(2) { width: 76%; }

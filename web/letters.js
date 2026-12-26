@@ -165,19 +165,6 @@
   function safeSetRichHTML(container, html) {
     if (!container) return;
     const cleaned = sanitizeRichHTML(html);
-    if ('setHTML' in Element.prototype) {
-      try {
-        container.setHTML(cleaned, {
-          sanitizer: {
-            elements: Array.from(ALLOWED_TAGS),
-            attributes: [],
-          },
-        });
-        return;
-      } catch {
-        // Fallback para construção segura via DOM fragment
-      }
-    }
     container.replaceChildren(sanitizeRichFragment(cleaned));
   }
 
@@ -733,14 +720,28 @@
 
   function syncPdfAndAIUI() {
     const pdf = currentPdfInfo();
+    const uploadZone = el('letter-upload-zone');
     const emptyZone = el('letter-upload-empty');
     const attachedZone = el('letter-upload-attached');
+    const pdfSubtitle = el('letter-pdf-subtitle');
+
+    const state = !pdf ? 'sem-pdf' : editorState.aiState;
+    const isExtracting = state === 'processando';
+
+    if (uploadZone) {
+      uploadZone.dataset.extracting = isExtracting ? 'true' : 'false';
+    }
 
     if (pdf) {
       emptyZone.hidden = true;
       attachedZone.hidden = false;
       el('letter-pdf-name').textContent = pdf.filename;
       el('letter-pdf-details').textContent = pdf.detail;
+      if (pdfSubtitle) {
+        pdfSubtitle.textContent = isExtracting
+          ? 'Aguarde o término da leitura para substituir o arquivo'
+          : 'Arraste outro arquivo para substituir ou remova o anexo';
+      }
     } else {
       emptyZone.hidden = false;
       attachedZone.hidden = true;
@@ -748,17 +749,29 @@
       el('letter-pdf-details').textContent = '';
     }
 
-    // Sincronizar os 5 estados do bloco .ai-extract
+    // Sincronizar os 5 estados do bloco .ai-extract (Doop c3y8zqt02f + Qj48-nP2TZ)
     const box = el('ai-extract-box');
+    const title = el('ai-extract-title');
+    const desc = el('ai-extract-desc');
     const badge = el('ai-extract-badge');
     const fileLabel = el('ai-extract-file-label');
     const btn = el('ai-extract-btn');
     const btnLabel = el('ai-extract-btn-label');
     const note = el('ai-extract-note');
 
-    const state = !pdf ? 'sem-pdf' : editorState.aiState;
     box.dataset.estado = state;
-    box.setAttribute('aria-busy', state === 'processando' ? 'true' : 'false');
+    box.setAttribute('aria-busy', isExtracting ? 'true' : 'false');
+
+    if (title) {
+      title.textContent = isExtracting
+        ? 'Extraindo informações do PDF com IA'
+        : 'Extrair informações do PDF com IA';
+    }
+    if (desc) {
+      desc.textContent = isExtracting
+        ? 'Lendo o PDF para preencher título, resumo executivo e seções automaticamente. Você revisa todos os campos ao concluir.'
+        : 'Após anexar o PDF acima, extraia título, resumo executivo e seções automaticamente. Você revisa todos os campos antes de publicar.';
+    }
 
     if (state === 'sem-pdf') {
       badge.textContent = 'Aguardando PDF';
@@ -773,13 +786,14 @@
       btnLabel.textContent = 'Extrair com IA';
       note.textContent = 'O PDF anexado também fica salvo junto com a carta para o proprietário.';
     } else if (state === 'processando') {
-      badge.textContent = 'Analisando…';
+      badge.textContent = 'Analisando PDF…';
       fileLabel.textContent = `${pdf.filename} · ${formatBytes(pdf.sizeBytes)}`;
       btn.disabled = true;
       btnLabel.textContent = 'Extraindo…';
-      note.textContent = 'Lendo o documento PDF e estruturando título, resumo e seções…';
+      note.textContent = 'Extraindo seções editoriais do documento…';
     } else if (state === 'preenchido') {
-      badge.textContent = 'Campos preenchidos';
+      const count = editorState.extractedCount || 0;
+      badge.textContent = count > 0 ? `${count} ${count === 1 ? 'campo preenchido' : 'campos preenchidos'}` : 'Campos preenchidos';
       fileLabel.textContent = `${pdf.filename} · ${formatBytes(pdf.sizeBytes)}`;
       btn.disabled = isBusy;
       btnLabel.textContent = 'Reextrair com IA';
@@ -792,11 +806,28 @@
       note.textContent = `${editorState.aiError || 'Não foi possível extrair o conteúdo do PDF.'} O PDF anexado e os textos atuais foram preservados para edição manual.`;
     }
 
-    // Skeleton flat nos editores durante extração IA
+    // Inputs básicos e dicas de seção durante extração (Doop Qj48-nP2TZ)
+    const compInput = el('letter-competence');
+    const titleInput = el('letter-title');
+    const titleHint = el('letter-title-extract-hint');
+    if (compInput) compInput.disabled = isExtracting;
+    if (titleInput) {
+      titleInput.disabled = isExtracting;
+      titleInput.placeholder = isExtracting
+        ? 'Extraindo título do documento…'
+        : (titleInput.dataset.defaultPlaceholder || '');
+    }
+    if (titleHint) titleHint.hidden = !isExtracting;
+
+    for (const hint of document.querySelectorAll('[data-extract-hint]')) {
+      hint.textContent = isExtracting ? 'Extraindo…' : (hint.dataset.defaultHint || '');
+    }
+
+    // Skeleton nos editores ricos durante extração IA
     for (const field of RICH_FIELDS) {
       const wrap = document.querySelector(`.rich-editor-field[data-field="${field}"]`);
       if (!wrap) continue;
-      if (state === 'processando') {
+      if (isExtracting) {
         wrap.dataset.estado = 'carregando';
       } else if (wrap.dataset.estado === 'carregando') {
         wrap.dataset.estado = 'padrao';
@@ -807,13 +838,17 @@
   function syncEditorControls() {
     const isPublished = editorState.status === 'published';
     const isExisting = Boolean(editorState.id);
+    const isExtracting = editorState.aiState === 'processando';
 
     el('editor-heading').textContent = isExisting
       ? (isPublished ? 'Editar carta publicada' : 'Editar rascunho')
       : 'Nova carta mensal';
 
     const pill = el('editor-status-pill');
-    if (isPublished) {
+    if (isExtracting) {
+      pill.dataset.tone = 'info';
+      pill.textContent = 'Analisando PDF…';
+    } else if (isPublished) {
       pill.dataset.tone = 'positive';
       pill.textContent = 'Publicada';
     } else {
@@ -821,8 +856,11 @@
       pill.textContent = 'Rascunho';
     }
 
+    const extractingStatus = el('editor-extracting-status');
+    if (extractingStatus) extractingStatus.hidden = !isExtracting;
+
     const deleteBtn = el('editor-delete-btn');
-    deleteBtn.hidden = !(isExisting && !isPublished);
+    deleteBtn.hidden = isExtracting || !(isExisting && !isPublished);
     deleteBtn.disabled = isBusy;
 
     const draftBtn = el('editor-save-draft-btn');
@@ -836,6 +874,8 @@
     el('editor-preview-btn').disabled = isBusy;
     el('editor-preview-top-btn').disabled = isBusy;
     el('letter-pdf-remove-btn').disabled = isBusy;
+    el('letter-pdf-input').disabled = isBusy;
+    el('letter-pdf-replace-input').disabled = isBusy;
 
     syncPdfAndAIUI();
   }
@@ -963,15 +1003,22 @@
       }
 
       const extracted = data.extracted || {};
-      if (extracted.title) el('letter-title').value = extracted.title;
-      setEditorHTML('executive_summary', extracted.executive_summary || '');
-      setEditorHTML('global_scenario', extracted.global_scenario || '');
-      setEditorHTML('national_scenario', extracted.national_scenario || '');
-      setEditorHTML('portfolio_strategy', extracted.portfolio_strategy || '');
+      let filledCount = 0;
+      if (extracted.title) {
+        el('letter-title').value = extracted.title;
+        filledCount += 1;
+      }
+      for (const field of RICH_FIELDS) {
+        const val = extracted[field] || '';
+        setEditorHTML(field, val);
+        if (!isRichEmpty(val)) filledCount += 1;
+      }
 
+      editorState.extractedCount = filledCount;
       editorState.aiState = 'preenchido';
       editorState.aiError = '';
       clearEditorFieldErrors();
+      showStatus('Campos preenchidos com IA. Revise o conteúdo antes de salvar ou publicar.');
     } catch (err) {
       // Preserva o PDF anexado e os textos atuais para edição manual
       editorState.aiState = 'erro';

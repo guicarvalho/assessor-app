@@ -216,10 +216,10 @@
                 <span class="ai-extract-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sparkles" data-lucide="sparkles"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/></svg></span>
                 <div class="ai-extract-copy">
                   <div class="ai-extract-title-row">
-                    <h3 class="ai-extract-title">Extrair informações do PDF com IA</h3>
+                    <h3 id="ai-extract-title" class="ai-extract-title">Extrair informações do PDF com IA</h3>
                     <span id="ai-extract-badge" class="ai-extract-badge">Aguardando PDF</span>
                   </div>
-                  <p class="ai-extract-desc">Após anexar o PDF acima, extraia título, resumo executivo e seções automaticamente. Você revisa todos os campos antes de publicar.</p>
+                  <p id="ai-extract-desc" class="ai-extract-desc">Após anexar o PDF acima, extraia título, resumo executivo e seções automaticamente. Você revisa todos os campos antes de publicar.</p>
                 </div>
               </div>
 
@@ -255,7 +255,8 @@
               </div>
               <div class="letter-field-wrap">
                 <label class="letter-field-label" for="letter-title">Título da carta</label>
-                <input id="letter-title" name="title" type="text" maxlength="240" placeholder="Ex.: Juros em desaceleração no exterior e cautela fiscal no Brasil" required>
+                <input id="letter-title" name="title" type="text" maxlength="240" placeholder="Ex.: Juros em desaceleração no exterior e cautela fiscal no Brasil" data-default-placeholder="Ex.: Juros em desaceleração no exterior e cautela fiscal no Brasil" required>
+                <span id="letter-title-extract-hint" class="letter-field-hint" hidden>Preenchendo automaticamente a partir do PDF…</span>
                 <span id="letter-title-error" class="field-error" hidden></span>
               </div>
             </div>
@@ -263,7 +264,7 @@
             <div class="rich-editor-field" data-field="executive_summary" data-densidade="compacta" data-estado="padrao">
               <div class="rich-editor-head">
                 <label class="rich-editor-label" id="label-executive_summary" for="editor-executive_summary">Resumo executivo</label>
-                <span class="rich-editor-hint">Exibido no card da listagem · obrigatório para publicar</span>
+                <span class="rich-editor-hint" data-extract-hint data-default-hint="Exibido no card da listagem · obrigatório para publicar">Exibido no card da listagem · obrigatório para publicar</span>
               </div>
               <div class="rich-editor">
                 <div class="rich-toolbar" role="toolbar" aria-label="Formatação do Resumo executivo">
@@ -288,7 +289,7 @@
                 <span class="letter-sec-dot dot-global" aria-hidden="true"></span>
                 <h2 id="label-global_scenario">Cenário global</h2>
               </div>
-              <span class="rich-editor-hint">Texto rico</span>
+              <span class="rich-editor-hint" data-extract-hint data-default-hint="Texto rico">Texto rico</span>
             </div>
             <div class="rich-editor-field" data-field="global_scenario" data-densidade="padrao" data-estado="padrao">
               <div class="rich-editor">
@@ -313,7 +314,7 @@
                 <span class="letter-sec-dot dot-national" aria-hidden="true"></span>
                 <h2 id="label-national_scenario">Cenário nacional</h2>
               </div>
-              <span class="rich-editor-hint">Texto rico</span>
+              <span class="rich-editor-hint" data-extract-hint data-default-hint="Texto rico">Texto rico</span>
             </div>
             <div class="rich-editor-field" data-field="national_scenario" data-densidade="padrao" data-estado="padrao">
               <div class="rich-editor">
@@ -338,7 +339,7 @@
                 <span class="letter-sec-dot dot-strategy" aria-hidden="true"></span>
                 <h2 id="label-portfolio_strategy">Impacto e estratégia da carteira</h2>
               </div>
-              <span class="rich-editor-hint">Opcional</span>
+              <span class="rich-editor-hint" data-extract-hint data-default-hint="Opcional">Opcional</span>
             </div>
             <div class="rich-editor-field" data-field="portfolio_strategy" data-densidade="padrao" data-estado="padrao">
               <div class="rich-editor">
@@ -358,6 +359,7 @@
 
           <div class="letter-editor-actions">
             <div class="letter-editor-actions-left">
+              <span id="editor-extracting-status" class="letter-extracting-status" hidden>Extraindo informações do PDF com IA…</span>
               <button id="editor-delete-btn" class="danger-ghost letter-action-btn" type="button" hidden>
                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-trash-2" aria-hidden="true" data-lucide="trash-2"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>
                 <span>Excluir rascunho</span>
