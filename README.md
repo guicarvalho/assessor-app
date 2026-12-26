@@ -12,16 +12,31 @@ Se a porta 8080 estiver ocupada, use `APP_PORT=18080 docker compose up --build` 
 
 O workflow em `.github/workflows/deploy.yml` valida a branch `main` e, após os checks, chama `deploy-app assessor` no host configurado no Environment `production`. Cadastre nele `VPS_DEPLOY_KEY` (chave privada CI) e as variáveis `VPS_HOST` e `VPS_KNOWN_HOSTS` (linhas verificadas da chave SSH do host). A chave pública correspondente precisa ser adicionada a `ci_deploy_keys` no `infra-vps` e instalada com `make apply`; a chave de CI é diferente da deploy key de leitura que a VPS usa para clonar este repositório.
 
-O deploy usa `compose.prod.yaml`: o serviço entra nas redes externas `vps_web` e `vps_private`, com alias `assessor-web`, sem publicar portas e sem criar banco local. Configure `DATABASE_URL` e as variáveis de bootstrap no `.env` da VPS. Antes do primeiro deploy, crie os recursos isolados do app e aplique, nessa ordem, `migrations/001_portfolio.sql` até `migrations/005_manager_letters.sql` no banco vazio; as migrações não são executadas automaticamente em bancos existentes. O domínio e sua rota Caddy são configurados no repositório `infra-vps` após o domínio ser definido.
+O deploy usa `compose.prod.yaml`: o serviço entra nas redes externas `vps_web` e `vps_private`, com alias `assessor-web`, sem publicar portas e sem criar banco local. Configure `DATABASE_URL`, as variáveis de bootstrap e as variáveis `S3_*` no `.env` da VPS. Antes do primeiro deploy, crie os recursos isolados do app e aplique, nessa ordem, `migrations/001_portfolio.sql` até `migrations/006_manager_letter_pdfs_object_storage.sql` no banco vazio; as migrações não são executadas automaticamente em bancos existentes. O domínio e sua rota Caddy são configurados no repositório `infra-vps` após o domínio ser definido.
 
-Os dados ficam no volume Docker `postgres_data`. Para parar, execute `docker compose down`; não inclua `-v` se quiser preservar os dados. Os scripts em `migrations/` são executados automaticamente apenas na criação inicial do volume PostgreSQL; em bancos existentes, aplique manualmente as migrações pendentes antes de subir a nova versão:
+Os dados ficam nos volumes Docker `postgres_data` e `storage_data`. Para parar, execute `docker compose down`; não inclua `-v` se quiser preservar os dados. Os scripts em `migrations/` são executados automaticamente apenas na criação inicial do volume PostgreSQL; em bancos existentes, aplique manualmente as migrações pendentes antes de subir a nova versão:
 
 ```sh
 docker compose exec -T db psql -U assessor -d assessor < migrations/002_users_auth.sql
 docker compose exec -T db psql -U assessor -d assessor < migrations/003_recommendations.sql
 docker compose exec -T db psql -U assessor -d assessor < migrations/004_movements.sql
 docker compose exec -T db psql -U assessor -d assessor < migrations/005_manager_letters.sql
+docker compose exec -T db psql -U assessor -d assessor < migrations/006_manager_letter_pdfs_object_storage.sql
 ```
+
+### Armazenamento de PDFs das cartas mensais (Object Storage / Cloudflare R2)
+
+Os PDFs das cartas mensais são armazenados em object storage S3-compatível (o PostgreSQL mantém apenas os metadados e a chave `object_key` após a migration `migrations/006_manager_letter_pdfs_object_storage.sql`). No Docker Compose local, os serviços `storage` (`rustfs/rustfs`, fallback explícito após restrição das imagens MinIO nos registries) e `storage-init` (`amazon/aws-cli`) sobem o serviço S3-compatível em `127.0.0.1:9000` com o bucket privado já criado automaticamente antes da inicialização do `app`.
+
+A aplicação exige as variáveis abaixo na inicialização (falhando explicitamente se ausentes ou inválidas, sem fallback para o banco):
+
+- `S3_ENDPOINT` (obrigatória): URL do endpoint S3 usada pelo backend (`https://<account_id>.r2.cloudflarestorage.com` em produção com Cloudflare R2; `http://storage:9000` no Compose).
+- `S3_BUCKET` (obrigatória): nome do bucket privado (ex.: `assessor-letters`).
+- `S3_ACCESS_KEY_ID` (obrigatória): Access Key ID do bucket.
+- `S3_SECRET_ACCESS_KEY` (obrigatória): Secret Access Key do bucket.
+- `S3_REGION` (opcional, padrão `auto`): região S3 (`auto` para Cloudflare R2).
+- `S3_PUBLIC_ENDPOINT` (opcional, padrão igual a `S3_ENDPOINT`): URL usada na assinatura dos links temporários enviados ao navegador (`http://127.0.0.1:9000` no Compose; omitir em produção R2).
+- `S3_USE_PATH_STYLE` (opcional, padrão `true`): endereçamento path-style (`<endpoint>/<bucket>/<key>`).
 
 ### Primeiro acesso (bootstrap do proprietário)
 
@@ -69,6 +84,7 @@ docker compose exec -T db psql -U assessor -d assessor_test < migrations/002_use
 docker compose exec -T db psql -U assessor -d assessor_test < migrations/003_recommendations.sql
 docker compose exec -T db psql -U assessor -d assessor_test < migrations/004_movements.sql
 docker compose exec -T db psql -U assessor -d assessor_test < migrations/005_manager_letters.sql
+docker compose exec -T db psql -U assessor -d assessor_test < migrations/006_manager_letter_pdfs_object_storage.sql
 docker run --rm --network assessor_default -v "$PWD:/src" -w /src \
   -e TEST_DATABASE_URL='postgres://assessor:assessor@db:5432/assessor_test?sslmode=disable' \
   golang:1.27 go test ./... -count=1
