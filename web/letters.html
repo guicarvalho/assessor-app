@@ -193,17 +193,13 @@
               </div>
 
               <div id="letter-upload-attached" class="letter-upload-attached" hidden>
-                <div class="letter-attached-info">
-                  <span class="letter-attached-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-file-text" data-lucide="file-text"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg></span>
-                  <div class="letter-attached-meta">
-                    <strong id="letter-pdf-name"></strong>
-                    <span id="letter-pdf-details"></span>
-                  </div>
-                </div>
+                <span class="letter-upload-ico letter-upload-ico-attached" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-file-text" data-lucide="file-text"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg></span>
+                <strong id="letter-pdf-name"></strong>
+                <p id="letter-pdf-subtitle">Arraste outro arquivo para substituir ou remova o anexo</p>
+                <small id="letter-pdf-details"></small>
                 <div class="letter-attached-actions">
-                  <label class="secondary letter-action-btn letter-replace-btn">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-upload" aria-hidden="true" data-lucide="upload"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>
-                    <span>Substituir PDF</span>
+                  <label class="letter-replace-btn">
+                    <span>Substituir arquivo</span>
                     <input id="letter-pdf-replace-input" type="file" accept=".pdf,application/pdf">
                   </label>
                   <button id="letter-pdf-remove-btn" class="danger-ghost letter-action-btn" type="button">

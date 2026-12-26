@@ -2787,12 +2787,11 @@ main[data-page="income"] section:has(> #income-pagination) {
     padding: var(--space-5) var(--space-4);
   }
 
-  .letter-upload-attached {
+  .letter-attached-actions {
+    width: 100%;
     flex-direction: column;
-    align-items: stretch;
   }
 
-  .letter-attached-actions,
   .letter-attached-actions > * {
     width: 100%;
   }
